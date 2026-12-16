@@ -17,7 +17,6 @@
 
   <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
-<script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-messaging.js"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
 
   <style>
@@ -1037,7 +1036,10 @@ OneSignalDeferred.push(async function(OneSignal){
  await OneSignal.init({
   appId:"2594a46a-bbca-47d6-b273-df8734d51ad7",
   safari_web_id:"web.onesignal.auto.40e8587d-66e6-4615-b716-6bb570edb005",
-  notifyButton:{enable:true}
+  serviceWorkerPath:"firebase-messaging-sw.js",
+  serviceWorkerParam:{scope:"/"},
+  notifyButton:{enable:false},
+  allowLocalhostAsSecureOrigin:true
  });
 });
 </script>
@@ -5693,38 +5695,16 @@ function sendAdminNotification(){
     showToast("تعذر إرسال الإشعار", true);
   });
 
-  // Also send real Web Push to all subscribed devices via API
-  const sendBtn = document.getElementById("sendNotifBtn");
+  // الإشعار الفوري (Push) يُرسل من لوحة OneSignal
   const resultBox = document.getElementById("sendNotifResult");
-  if(sendBtn) sendBtn.disabled = true;
-  if(resultBox){ resultBox.style.display="none"; }
-
-  const adminPin = storeSettings.adminPin || defaultSettings.adminPin || "";
-  fetch("/api/push/send", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title, body, adminPin })
-  })
-  .then(r => r.json())
-  .then(data => {
-    if(sendBtn) sendBtn.disabled = false;
-    if(resultBox){
-      resultBox.style.display = "block";
-      if(data.ok){
-        resultBox.innerHTML = `<div style="background:rgba(22,163,74,.1);color:var(--success);border:1px solid rgba(22,163,74,.2);border-radius:12px;padding:10px 14px;font-size:13px;font-weight:800;">
-          <i class="fa-solid fa-circle-check"></i> تم إرسال الإشعار الفوري إلى ${data.sent} جهاز${data.failed ? ` (${data.failed} فشل)` : ""}
-        </div>`;
-      } else {
-        resultBox.innerHTML = `<div style="background:rgba(220,38,38,.08);color:var(--danger);border:1px solid rgba(220,38,38,.15);border-radius:12px;padding:10px 14px;font-size:13px;font-weight:800;">
-          <i class="fa-solid fa-circle-xmark"></i> ${data.error || "تعذر إرسال الإشعار الفوري"}
-        </div>`;
-      }
-      setTimeout(()=>{ resultBox.style.display="none"; }, 6000);
-    }
-  })
-  .catch(()=>{
-    if(sendBtn) sendBtn.disabled = false;
-  });
+  if(resultBox){
+    resultBox.style.display = "block";
+    resultBox.innerHTML = `<div style="background:rgba(59,130,246,.1);color:var(--text);border:1px solid rgba(59,130,246,.25);border-radius:12px;padding:10px 14px;font-size:13px;font-weight:800;">
+      <i class="fa-solid fa-circle-info"></i> تم حفظ الإشعار داخل التطبيق. لإرسال إشعار فوري للهواتف (حتى والتطبيق مغلق) أرسله من لوحة OneSignal:
+      <a href="https://dashboard.onesignal.com/" target="_blank" rel="noopener" style="display:inline-block;margin-top:8px;color:#fff;background:linear-gradient(135deg,#1d4ed8,#0ea5e9);padding:6px 14px;border-radius:10px;text-decoration:none;">فتح لوحة OneSignal</a>
+    </div>`;
+    setTimeout(()=>{ resultBox.style.display="none"; }, 15000);
+  }
 }
 
 function renderAdminNotificationsReal(){
@@ -5886,69 +5866,32 @@ window.adminEnablePush = adminEnablePush;
 
 </script>
 
-<!-- ── Web Push Subscription ─────────────────────────────────────────── -->
+<!-- ── Web Push (OneSignal) ─────────────────────────────────────────── -->
 <script>
-var _vapidPublicKey = null;
-
-async function getVapidPublicKey(){
-  if(_vapidPublicKey) return _vapidPublicKey;
-  try{
-    const r = await fetch("/api/push/vapid-public-key");
-    const d = await r.json();
-    _vapidPublicKey = d.publicKey;
-    return _vapidPublicKey;
-  } catch(e){ return null; }
-}
-
-function urlBase64ToUint8Array(base64String){
-  const padding = "=".repeat((4 - base64String.length % 4) % 4);
-  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
-  const raw = atob(base64);
-  const output = new Uint8Array(raw.length);
-  for(let i = 0; i < raw.length; ++i) output[i] = raw.charCodeAt(i);
-  return output;
+function withOneSignal(fn){
+  window.OneSignalDeferred = window.OneSignalDeferred || [];
+  window.OneSignalDeferred.push(fn);
 }
 
 async function initPushSubscription(requestPermission){
-  if(!("serviceWorker" in navigator) || !("PushManager" in window)) return;
-  try{
-    const vapidKey = await getVapidPublicKey();
-    if(!vapidKey) return;
-
-    const reg = await navigator.serviceWorker.ready;
-
-    if(requestPermission){
-      const perm = await Notification.requestPermission();
-      if(perm !== "granted"){
-        showToast("لم يتم السماح بالإشعارات", true);
-        updatePushBtnState("denied");
-        return;
+  if(!("Notification" in window)) return;
+  withOneSignal(async function(OneSignal){
+    try{
+      if(requestPermission){
+        await OneSignal.Notifications.requestPermission();
       }
+      if(OneSignal.Notifications.permission){
+        await OneSignal.User.PushSubscription.optIn();
+        updatePushBtnState("granted");
+        if(requestPermission) showToast("تم تفعيل الإشعارات الفورية ✓");
+      } else if(Notification.permission === "denied"){
+        updatePushBtnState("denied");
+        if(requestPermission) showToast("لم يتم السماح بالإشعارات", true);
+      }
+    } catch(e){
+      if(requestPermission) showToast("تعذر تفعيل الإشعارات", true);
     }
-
-    let sub = await reg.pushManager.getSubscription();
-    if(!sub){
-      sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidKey)
-      });
-    }
-
-    const deviceId = (typeof getGuestDeviceId === "function" ? getGuestDeviceId() : null)
-      || localStorage.getItem("ms_guest_device_id") || null;
-
-    await fetch("/api/push/subscribe", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subscription: sub.toJSON(), deviceId })
-    });
-
-    updatePushBtnState("granted");
-    if(requestPermission) showToast("تم تفعيل الإشعارات الفورية ✓");
-    updatePushSubCount();
-  } catch(e){
-    if(requestPermission) showToast("تعذر تفعيل الإشعارات", true);
-  }
+  });
 }
 
 function updatePushBtnState(state){
@@ -5972,37 +5915,17 @@ function updatePushBtnState(state){
   }
 }
 
-async function updatePushSubCount(){
-  // Load count from Firebase
-  try{
-    const snap = await db.ref("push_subscriptions").once("value");
-    let count = 0;
-    snap.forEach(() => count++);
-    const countEl = document.getElementById("pushSubCount");
-    if(countEl && Notification.permission === "granted"){
-      countEl.textContent = `${count} جهاز مشترك في الإشعارات الفورية`;
-    }
-  } catch(e){}
-}
+function updatePushSubCount(){ /* عدد المشتركين يظهر في لوحة OneSignal */ }
 
 async function adminEnablePush(){
   await initPushSubscription(true);
-  await updatePushSubCount();
 }
 
-// Init push state on load
 document.addEventListener("DOMContentLoaded", function(){
-  if(!("Notification" in window)){
-    updatePushBtnState("denied");
-    return;
-  }
-  if(Notification.permission === "granted"){
-    updatePushBtnState("granted");
-  } else if(Notification.permission === "denied"){
-    updatePushBtnState("denied");
-  } else {
-    updatePushBtnState("default");
-  }
+  if(!("Notification" in window)){ updatePushBtnState("denied"); return; }
+  if(Notification.permission === "granted") updatePushBtnState("granted");
+  else if(Notification.permission === "denied") updatePushBtnState("denied");
+  else updatePushBtnState("default");
 });
 </script>
 
@@ -6463,60 +6386,51 @@ body.dark-mode #pwa-ios-hint{background:#1e293b;border-color:#243041;color:#94a3
     /* 1 — show install bar */
     showBanner();
 
-    /* 2 — ask notification permission (only if not answered yet) */
+    /* 2 — ask notification permission (OneSignal prompt, works on iOS too) */
     if ('Notification' in window && Notification.permission === 'default') {
       setTimeout(function () {
-        Notification.requestPermission().then(function (perm) {
-          if (perm === 'granted' && typeof initPushSubscription === 'function') {
-            initPushSubscription(false);
-          }
-        });
-      }, 1000);
+        withOneSignal(function (OneSignal) { OneSignal.Slidedown.promptPush(); });
+      }, 1500);
     }
   });
 
   /* ═══════════════════════════════════════════════════════
-     Service Worker registration & update banner
+     Update check (version.json) — يظهر بانر "تحديث جديد"
      ═══════════════════════════════════════════════════════ */
-  if (!('serviceWorker' in navigator)) return;
-
-  var newWorker = null;
+  var VKEY = 'app-version-seen';
+  var pendingVersion = null;
 
   window.__swApplyUpdate = function () {
-    if (newWorker) newWorker.postMessage({ type: 'SKIP_WAITING' });
+    if (pendingVersion) localStorage.setItem(VKEY, pendingVersion);
+    var done = function () { window.location.reload(); };
+    if (window.caches && caches.keys) {
+      caches.keys().then(function (ks) {
+        return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+      }).then(done, done);
+    } else { done(); }
   };
 
-  function showUpdateBanner() {
-    var foundAt = localStorage.getItem('pwa-update-found-at');
-    var seenAt  = localStorage.getItem('pwa-update-seen-at');
-    if (!foundAt || foundAt === seenAt) return;
-    var b = document.getElementById('pwa-update-banner');
-    if (b) b.classList.add('show');
+  function checkForUpdate() {
+    fetch('version.json?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var v = String(d.version);
+        var seen = localStorage.getItem(VKEY);
+        if (!seen) { localStorage.setItem(VKEY, v); return; }
+        if (seen !== v) {
+          pendingVersion = v;
+          var b = document.getElementById('pwa-update-banner');
+          if (b) b.classList.add('show');
+        }
+      })
+      .catch(function () {});
   }
 
-  navigator.serviceWorker.register('/firebase-messaging-sw.js')
-    .then(function (reg) {
-      reg.addEventListener('updatefound', function () {
-        newWorker = reg.installing;
-        newWorker.addEventListener('statechange', function () {
-          if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-            localStorage.setItem('pwa-update-found-at', String(Date.now()));
-            showUpdateBanner();
-          }
-        });
-      });
-      /* Check for updates every hour */
-      setInterval(function () { reg.update(); }, 3600000);
-    })
-    .catch(function (err) { console.warn('SW reg failed:', err); });
-
-  /* ── Reload once per session when a new SW takes control ── */
-  navigator.serviceWorker.addEventListener('controllerchange', function () {
-    if (!sessionStorage.getItem('sw-reloaded')) {
-      sessionStorage.setItem('sw-reloaded', '1');
-      window.location.reload();
-    }
+  checkForUpdate();
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) checkForUpdate();
   });
+  setInterval(checkForUpdate, 600000);
 
 })();
 </script>
@@ -6571,7 +6485,5 @@ body.modal-open{overflow:hidden !important;}
 
 
 
-<!-- Firebase Notifications -->
-<script src="/firebase-notifications.js?v=fcm-final-1"></script>
 </body>
 </html>
