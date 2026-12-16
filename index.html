@@ -7,7 +7,7 @@
   <title>متجر MS</title>
   <!-- PWA Manifest -->
   <link rel="manifest" href="/manifest.json" />
-<meta name="theme-color" content="#0b1220" />
+  <meta name="theme-color" content="#1d4ed8" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="متجر MS" />
@@ -4268,9 +4268,10 @@ function toggleDescExpand(el){
       </div>
       
       <div class="userdata-form-grid">
+        <div class="field"><label>رقم الهاتف</label><input type="text" id="userPhoneInput" placeholder="مثال: 077xxxxxxx" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" inputmode="tel" enterkeyhint="done" oninput="onGuestPhoneInputLookup(this.value)" onblur="onGuestPhoneInputLookup(this.value, true)" /></div>
+        <div id="guestPhoneLookupHint" class="hidden" style="background:rgba(34,197,94,.14);color:#bbf7d0;border:1px solid rgba(34,197,94,.32);border-radius:14px;padding:10px 12px;font-size:13px;font-weight:800;text-align:center;">تم العثور على بياناتك السابقة واستعادتها تلقائيًا</div>
         <div class="field"><label>الاسم</label><input type="text" id="userNameInput" placeholder="اكتب اسمك" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" inputmode="text" /></div>
         <div class="field"><label>العنوان</label><input type="text" id="userAddressInput" placeholder="مثال: بغداد - الكرخ" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" inputmode="text" /></div>
-        <div class="field"><label>رقم الهاتف</label><input type="text" id="userPhoneInput" placeholder="مثال: 077xxxxxxx" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" inputmode="tel" enterkeyhint="done" /></div>
       </div>
       <div id="guestUserInlineWarn" class="hidden" style="margin-top:10px;background:rgba(220,38,38,.16);color:#fecaca;border:1px solid rgba(239,68,68,.32);border-radius:14px;padding:12px 14px;font-size:14px;font-weight:800;text-align:center;">يرجى إكمال البيانات أولًا</div>
       <div class="userdata-actions row-actions">
@@ -4326,7 +4327,126 @@ function getGuestUserData(){
 }
 
 function normalizeGuestPhone(phone){
-  return String(phone || "").replace(/\D/g, "");
+  const arabicDigits = "٠١٢٣٤٥٦٧٨٩";
+  const persianDigits = "۰۱۲۳۴۵۶۷۸۹";
+  let cleaned = String(phone || "").trim().split("").map(ch => {
+    const ai = arabicDigits.indexOf(ch);
+    if(ai !== -1) return String(ai);
+    const pi = persianDigits.indexOf(ch);
+    if(pi !== -1) return String(pi);
+    return ch;
+  }).join("").replace(/\D/g, "");
+  if(cleaned.startsWith("00964")) cleaned = "0" + cleaned.slice(5);
+  else if(cleaned.startsWith("964") && cleaned.length >= 12) cleaned = "0" + cleaned.slice(3);
+  else if(cleaned.length === 10 && cleaned.startsWith("7")) cleaned = "0" + cleaned;
+  return cleaned;
+}
+
+function getGuestPhoneStorageKey(phone){
+  const norm = normalizeGuestPhone(phone);
+  return norm ? ("p_" + norm) : "";
+}
+
+function getActiveGuestRecordKey(preferredPhone){
+  const d = getGuestUserData();
+  const phoneKey = getGuestPhoneStorageKey(preferredPhone || d.phone || localStorage.getItem("ms_guest_last_phone") || "");
+  return phoneKey || getGuestDeviceId();
+}
+
+function hideGuestPhoneLookupHint(){
+  const hint = document.getElementById("guestPhoneLookupHint");
+  if(hint) hint.classList.add("hidden");
+}
+
+function showGuestPhoneLookupHint(message){
+  const hint = document.getElementById("guestPhoneLookupHint");
+  if(!hint) return;
+  hint.textContent = message || "تم العثور على بياناتك السابقة واستعادتها تلقائيًا";
+  hint.classList.remove("hidden");
+}
+
+async function findGuestRecordByPhone(rawPhone){
+  const normPhone = normalizeGuestPhone(rawPhone);
+  if(!normPhone || normPhone.length < 10) return null;
+
+  const phoneKey = getGuestPhoneStorageKey(normPhone);
+  if(phoneKey){
+    const directSnap = await db.ref("guestUsers/" + phoneKey).once("value");
+    if(directSnap.exists()){
+      const raw = directSnap.val() || {};
+      const parsed = normalizeGuestUserData(raw);
+      if(isGuestUserPayloadComplete(parsed)){
+        return { key: phoneKey, raw, data: parsed };
+      }
+    }
+  }
+
+  const allUsersSnap = await db.ref("guestUsers").once("value");
+  const allUsers = allUsersSnap.val() || {};
+  let bestKey = null;
+  let bestRaw = null;
+  let bestUpdated = -1;
+
+  Object.keys(allUsers).forEach((key) => {
+    const candidate = allUsers[key] || {};
+    if(normalizeGuestPhone(candidate.phone) === normPhone){
+      const parsed = normalizeGuestUserData(candidate);
+      if(isGuestUserPayloadComplete(parsed)){
+        const ts = Number(candidate.updatedAt || candidate.lastSeen || candidate.createdAt || 0);
+        if(ts >= bestUpdated){
+          bestUpdated = ts;
+          bestKey = key;
+          bestRaw = candidate;
+        }
+      }
+    }
+  });
+
+  if(!bestRaw) return null;
+  return {
+    key: bestKey,
+    raw: bestRaw,
+    data: normalizeGuestUserData(bestRaw)
+  };
+}
+
+let guestPhoneLookupTimer = null;
+let lastLookedUpGuestPhone = "";
+
+function onGuestPhoneInputLookup(rawValue, immediate){
+  clearTimeout(guestPhoneLookupTimer);
+  const norm = normalizeGuestPhone(rawValue);
+  if(norm.length < 10){
+    lastLookedUpGuestPhone = "";
+    hideGuestPhoneLookupHint();
+    return;
+  }
+  const runLookup = async () => {
+    if(lastLookedUpGuestPhone === norm && isGuestUserPayloadComplete({
+      name: val("userNameInput"),
+      address: val("userAddressInput"),
+      phone: rawValue
+    })){
+      return;
+    }
+    const found = await findGuestRecordByPhone(norm);
+    lastLookedUpGuestPhone = norm;
+    if(!found) return;
+
+    const currentName = val("userNameInput").trim();
+    const currentAddress = val("userAddressInput").trim();
+    if(!currentName || currentName === found.data.name){
+      setVal("userNameInput", found.data.name || "");
+    }
+    if(!currentAddress || currentAddress === found.data.address){
+      setVal("userAddressInput", found.data.address || "");
+    }
+    hideGuestUserInlineWarn();
+    showGuestPhoneLookupHint("تم العثور على بياناتك السابقة واستعادتها تلقائيًا");
+  };
+
+  if(immediate) runLookup();
+  else guestPhoneLookupTimer = setTimeout(runLookup, 350);
 }
 
 async function restoreGuestUserDataFromRemote(forceRefresh, preferredPhone){
@@ -4337,60 +4457,46 @@ async function restoreGuestUserDataFromRemote(forceRefresh, preferredPhone){
     }
 
     const deviceId = getGuestDeviceId();
-    const deviceSnap = await db.ref("guestUsers/" + deviceId).once("value");
-    if(deviceSnap.exists()){
-      const remoteData = normalizeGuestUserData(deviceSnap.val() || {});
-      if(isGuestUserPayloadComplete(remoteData)){
-        setGuestUserData({
-          name: remoteData.name || "",
-          address: remoteData.address || "",
-          phone: remoteData.phone || "",
-          updatedAt: (deviceSnap.val() || {}).updatedAt || Date.now()
-        });
+    const localPhone = normalizeGuestPhone(preferredPhone || localData.phone || localStorage.getItem("ms_guest_last_phone") || "");
 
-        hideGuestUserInlineWarn();
-        fillGuestUserModal();
-        updateGuestUserBtn();
-        return remoteData;
+    let found = null;
+    if(localPhone){
+      found = await findGuestRecordByPhone(localPhone);
+    }
+
+    if(!found){
+      const deviceSnap = await db.ref("guestUsers/" + deviceId).once("value");
+      if(deviceSnap.exists()){
+        const raw = deviceSnap.val() || {};
+        const parsed = normalizeGuestUserData(raw);
+        if(isGuestUserPayloadComplete(parsed)){
+          found = { key: deviceId, raw, data: parsed };
+        }
       }
     }
 
-    const localPhone = normalizeGuestPhone(preferredPhone || localData.phone || localStorage.getItem("ms_guest_last_phone") || "");
-    if(!localPhone) return null;
+    if(!found) return null;
 
-    const allUsersSnap = await db.ref("guestUsers").once("value");
-    const allUsers = allUsersSnap.val() || {};
+    const remoteData = found.data;
+    const foundRaw = found.raw || {};
+    const canonicalKey = getGuestPhoneStorageKey(remoteData.phone) || deviceId;
 
-    let foundKey = null;
-    let foundRaw = null;
-
-    Object.keys(allUsers).some((key) => {
-      const candidate = allUsers[key] || {};
-      if(normalizeGuestPhone(candidate.phone) === localPhone){
-        foundKey = key;
-        foundRaw = candidate;
-        return true;
-      }
-      return false;
-    });
-
-    if(!foundRaw) return null;
-
-    const remoteData = normalizeGuestUserData(foundRaw);
-    if(!isGuestUserPayloadComplete(remoteData)) return null;
-
-    if(foundKey !== deviceId){
+    if(canonicalKey !== found.key){
       try{
-        await db.ref("guestUsers/" + deviceId).update({
+        await db.ref("guestUsers/" + canonicalKey).update({
           name: remoteData.name || "",
           address: remoteData.address || "",
-          phone: remoteData.phone || "",
+          phone: normalizeGuestPhone(remoteData.phone) || remoteData.phone || "",
+          deviceId: deviceId,
           isOnline: !!foundRaw.isOnline,
           lastSeen: foundRaw.lastSeen || firebase.database.ServerValue.TIMESTAMP,
           createdAt: foundRaw.createdAt || firebase.database.ServerValue.TIMESTAMP,
           updatedAt: firebase.database.ServerValue.TIMESTAMP,
           ua: navigator.userAgent || ""
         });
+        if(found.key && found.key !== canonicalKey){
+          await db.ref("guestUsers/" + found.key).remove();
+        }
       }catch(copyErr){
         console.error(copyErr);
       }
@@ -4399,7 +4505,7 @@ async function restoreGuestUserDataFromRemote(forceRefresh, preferredPhone){
     setGuestUserData({
       name: remoteData.name || "",
       address: remoteData.address || "",
-      phone: remoteData.phone || "",
+      phone: normalizeGuestPhone(remoteData.phone) || remoteData.phone || "",
       updatedAt: foundRaw.updatedAt || Date.now()
     });
 
@@ -4415,6 +4521,8 @@ async function restoreGuestUserDataFromRemote(forceRefresh, preferredPhone){
 
 function setGuestUserData(data){
   const normalized = normalizeGuestUserData(data || {});
+  const normPhone = normalizeGuestPhone(normalized.phone);
+  if(normPhone) normalized.phone = normPhone;
   localStorage.setItem("ms_guest_user_data", JSON.stringify(normalized));
   if(normalized.phone){
     localStorage.setItem("ms_guest_last_phone", normalized.phone);
@@ -4428,9 +4536,17 @@ function clearGuestUserData(){
 
 async function syncGuestDeletionState(){
   try{
+    const activeKey = getActiveGuestRecordKey();
     const deviceId = getGuestDeviceId();
-    const snap = await db.ref("guestUsersDeleted/" + deviceId).once("value");
-    const blocked = snap.exists();
+    const keysToCheck = Array.from(new Set([activeKey, deviceId].filter(Boolean)));
+    let blocked = false;
+    for(const k of keysToCheck){
+      const snap = await db.ref("guestUsersDeleted/" + k).once("value");
+      if(snap.exists()){
+        blocked = true;
+        break;
+      }
+    }
     window.guestDeletionFlagLoaded = true;
     window.guestDeletionBlocked = blocked;
     if(blocked){
@@ -4447,21 +4563,27 @@ async function syncGuestDeletionState(){
 }
 
 async function deleteGuestUserData(silent){
-  const hadData = isGuestUserDataComplete() || hasMeaningfulGuestUserData(getGuestUserData());
+  const currentData = getGuestUserData();
+  const hadData = isGuestUserDataComplete() || hasMeaningfulGuestUserData(currentData);
 
   try{
     const deviceId = getGuestDeviceId();
-    await db.ref("guestUsers/" + deviceId).remove();
+    const phoneKey = getGuestPhoneStorageKey(currentData.phone || localStorage.getItem("ms_guest_last_phone") || "");
+    const keys = Array.from(new Set([deviceId, phoneKey].filter(Boolean)));
+    await Promise.all(keys.map(k => db.ref("guestUsers/" + k).remove()));
   }catch(err){
     console.error(err);
   }
 
   clearGuestUserData();
+  localStorage.removeItem("ms_guest_last_phone");
+  lastLookedUpGuestPhone = "";
   sessionStorage.removeItem("ms_guest_data_prompt_skipped");
   sessionStorage.removeItem("ms_guest_data_force_closed");
   window.pendingOrderProductId = null;
   fillGuestUserModal();
   hideGuestUserInlineWarn();
+  hideGuestPhoneLookupHint();
   updateGuestUserBtn();
 
   if(!silent){
@@ -4501,6 +4623,7 @@ function updateGuestUserBtn(){
 
 function fillGuestUserModal(){
   hideGuestUserInlineWarn();
+  hideGuestPhoneLookupHint();
   const d = getGuestUserData();
   setVal("userNameInput", d.name || "");
   setVal("userAddressInput", d.address || "");
@@ -4547,15 +4670,29 @@ function skipGuestUserData(){
 }
 
 async function saveGuestUserData(){
-  const name = val("userNameInput").trim();
-  const address = val("userAddressInput").trim();
-  const phone = val("userPhoneInput").trim();
+  let name = val("userNameInput").trim();
+  let address = val("userAddressInput").trim();
+  const rawPhone = val("userPhoneInput").trim();
+  const phone = normalizeGuestPhone(rawPhone);
+
+  if(phone && (!name || !address)){
+    const existing = await findGuestRecordByPhone(phone);
+    if(existing){
+      if(!name) name = existing.data.name || "";
+      if(!address) address = existing.data.address || "";
+      setVal("userNameInput", name);
+      setVal("userAddressInput", address);
+    }
+  }
 
   if(!name || !address || !phone){
     showGuestUserInlineWarn("يرجى إكمال البيانات أولًا");
-    showToast("اكتب الاسم والعنوان ورقم الهاتف", true);
+    showToast("اكتب رقم الهاتف والاسم والعنوان", true);
     return;
   }
+
+  const deviceId = getGuestDeviceId();
+  const canonicalKey = getGuestPhoneStorageKey(phone) || deviceId;
 
   const payload = {
     name,
@@ -4564,15 +4701,15 @@ async function saveGuestUserData(){
     updatedAt: Date.now()
   };
 
-  const wasDeleted = await syncGuestDeletionState();
-  if(wasDeleted){
-    try{
-      await db.ref("guestUsersDeleted/" + getGuestDeviceId()).remove();
-    }catch(err){
-      console.error(err);
-    }
-    window.guestDeletionBlocked = false;
+  try{
+    await Promise.all([
+      db.ref("guestUsersDeleted/" + canonicalKey).remove(),
+      db.ref("guestUsersDeleted/" + deviceId).remove()
+    ]);
+  }catch(err){
+    console.error(err);
   }
+  window.guestDeletionBlocked = false;
 
   setGuestUserData(payload);
   localStorage.removeItem("ms_user_data_sent_once");
@@ -4582,22 +4719,28 @@ async function saveGuestUserData(){
   updateGuestUserBtn();
 
   try{
-    const deviceId = getGuestDeviceId();
-    await db.ref("guestUsers/" + deviceId).update({
+    const existingSnap = await db.ref("guestUsers/" + canonicalKey).once("value");
+    const existingVal = existingSnap.exists() ? (existingSnap.val() || {}) : {};
+    await db.ref("guestUsers/" + canonicalKey).update({
       name,
       address,
       phone,
+      deviceId,
       isOnline: true,
       lastSeen: firebase.database.ServerValue.TIMESTAMP,
-      createdAt: firebase.database.ServerValue.TIMESTAMP,
+      createdAt: existingVal.createdAt || firebase.database.ServerValue.TIMESTAMP,
       updatedAt: firebase.database.ServerValue.TIMESTAMP,
       ua: navigator.userAgent || ""
     });
+    if(deviceId && deviceId !== canonicalKey){
+      await db.ref("guestUsers/" + deviceId).remove();
+    }
   }catch(err){
     console.error(err);
   }
 
   hideGuestUserInlineWarn();
+  hideGuestPhoneLookupHint();
   showToast("تم حفظ بياناتك");
   closeById("userDataModal");
 
@@ -5202,12 +5345,17 @@ function getEffectiveUserOnline(user){
 
 async function bindGuestPresence(){
   const deviceId = getGuestDeviceId();
-  const userRef = db.ref("guestUsers/" + deviceId);
   const connectedRef = db.ref(".info/connected");
   let heartbeatTimer = null;
   let lastActivityWriteAt = 0;
+  let currentBoundKey = null;
 
   await syncGuestDeletionState();
+
+  function getTargetUserRef(){
+    const key = getActiveGuestRecordKey() || deviceId;
+    return { key, ref: db.ref("guestUsers/" + key) };
+  }
 
   function canTrackPresence(){
     return !window.guestDeletionBlocked && isGuestUserDataComplete();
@@ -5218,16 +5366,32 @@ async function bindGuestPresence(){
     return {
       name: d.name || "",
       address: d.address || "",
-      phone: d.phone || "",
+      phone: normalizeGuestPhone(d.phone) || d.phone || "",
+      deviceId: deviceId,
       isOnline: !!isOnline,
       lastSeen: firebase.database.ServerValue.TIMESTAMP,
       updatedAt: firebase.database.ServerValue.TIMESTAMP
     };
   }
 
+  function attachDisconnectFor(target){
+    if(!target || !target.ref) return;
+    if(currentBoundKey && currentBoundKey !== target.key){
+      try{ db.ref("guestUsers/" + currentBoundKey).onDisconnect().cancel(); }catch(e){}
+    }
+    currentBoundKey = target.key;
+    target.ref.onDisconnect().update({
+      isOnline: false,
+      lastSeen: firebase.database.ServerValue.TIMESTAMP,
+      updatedAt: firebase.database.ServerValue.TIMESTAMP
+    });
+  }
+
   function writePresence(isOnline){
     if(!canTrackPresence()) return Promise.resolve();
-    return userRef.update(getPresencePayload(isOnline)).catch(err => {
+    const target = getTargetUserRef();
+    attachDisconnectFor(target);
+    return target.ref.update(getPresencePayload(isOnline)).catch(err => {
       console.error('presence update failed', err);
     });
   }
@@ -5258,11 +5422,6 @@ async function bindGuestPresence(){
   connectedRef.on("value", snap => {
     if(snap.val() === false) return;
     if(!canTrackPresence()) return;
-    userRef.onDisconnect().update({
-      isOnline: false,
-      lastSeen: firebase.database.ServerValue.TIMESTAMP,
-      updatedAt: firebase.database.ServerValue.TIMESTAMP
-    });
     pingPresence(true);
     startHeartbeat();
   });
@@ -5487,22 +5646,33 @@ function deleteAdminUser(id){
 
 function listenGuestUsers(){
   db.ref("guestUsers").on("value", snap => {
-    const arr = [];
+    const byPhone = new Map();
+    const fallbackArr = [];
     snap.forEach(child => {
       const raw = child.val() || {};
       const v = normalizeGuestUserData(raw);
       if(!isGuestUserPayloadComplete(v)) return;
+      const normPhone = normalizeGuestPhone(v.phone);
       const item = {
         id: child.key,
         name: v.name || "",
-        phone: v.phone || "",
+        phone: normPhone || v.phone || "",
         address: v.address || "",
         isOnline: !!raw.isOnline,
-        lastSeen: raw.lastSeen || 0
+        lastSeen: raw.lastSeen || 0,
+        updatedAt: raw.updatedAt || raw.lastSeen || 0
       };
       item.effectiveOnline = getEffectiveUserOnline(item);
-      arr.push(item);
+      if(normPhone){
+        const prev = byPhone.get(normPhone);
+        if(!prev || (item.id === ("p_" + normPhone)) || ((item.updatedAt || 0) > (prev.updatedAt || 0) && prev.id !== ("p_" + normPhone))){
+          byPhone.set(normPhone, item);
+        }
+      }else{
+        fallbackArr.push(item);
+      }
     });
+    const arr = Array.from(byPhone.values()).concat(fallbackArr);
     arr.sort((a,b) => Number(b.effectiveOnline) - Number(a.effectiveOnline) || ((b.lastSeen || 0) - (a.lastSeen || 0)));
     window.allGuestUsers = arr;
     renderAdminUsers();
