@@ -6385,13 +6385,20 @@ let pushPermissionRequestedInFlight = false;
 let pushAutoPromptAttempted = false;
 let pushFirstGestureArmed = false;
 
+function isInstalledStandaloneApp(){
+  return window.navigator.standalone === true ||
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: fullscreen)').matches ||
+    window.matchMedia('(display-mode: minimal-ui)').matches;
+}
+
 function getPushPermissionState(){
   if(!("Notification" in window)) return "unsupported";
   return Notification.permission || "default";
 }
 
 function syncPushPromptBarPosition(){
-  /* تم إلغاء البطاقة الوسطية والاعتماد على نافذة السماح المباشرة */
+  /* إظهار نافذة السماح المباشرة في المتصفح والتطبيق المثبّت معاً */
 }
 
 function isSplashCurrentlyVisible(){
@@ -6407,7 +6414,6 @@ function onFirstGesturePushTrigger(e){
   if(pushPermissionRequestedInFlight) return;
   if(isSplashCurrentlyVisible()) return;
   if(document.querySelector(".modal.show")) return;
-  if(e && e.target && e.target.closest && e.target.closest("#pwa-install-banner")) return;
 
   disarmFirstTapNativePush();
   requestUserPushPermission({ silent: true });
@@ -6418,12 +6424,14 @@ function armFirstTapNativePush(){
   if(getPushPermissionState() !== "default") return;
   pushFirstGestureArmed = true;
   document.addEventListener("click", onFirstGesturePushTrigger, true);
+  document.addEventListener("touchend", onFirstGesturePushTrigger, true);
 }
 
 function disarmFirstTapNativePush(){
   if(!pushFirstGestureArmed) return;
   pushFirstGestureArmed = false;
   document.removeEventListener("click", onFirstGesturePushTrigger, true);
+  document.removeEventListener("touchend", onFirstGesturePushTrigger, true);
 }
 
 function triggerDirectNativePushOnClose(){
@@ -6629,6 +6637,10 @@ async function adminEnablePush(){
 
 document.addEventListener("DOMContentLoaded", function(){
   updateAllPushUI();
+  if(isInstalledStandaloneApp() && getPushPermissionState() === "default"){
+    armFirstTapNativePush();
+    schedulePushPromptCheck(800);
+  }
 });
 </script>
 
