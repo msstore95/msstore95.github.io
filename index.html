@@ -4160,8 +4160,8 @@ function closeById(id, fromBack = false){
   if(!fromBack){
     clearOverlayHash('#modal-' + id);
   }
-  if(id === "userDataModal" && typeof schedulePushPromptCheck === "function"){
-    schedulePushPromptCheck(650);
+  if(id === "userDataModal" && !fromBack && !window.pendingOrderProductId && !window.pendingCartCheckout && typeof triggerDirectNativePushOnClose === "function"){
+    triggerDirectNativePushOnClose();
   }
   if(restoreActiveProductPosition()) return;
   if(typeof lastScrollYBeforeOverlay === 'number'){
@@ -4961,6 +4961,10 @@ async function saveGuestUserData(){
     showGuestUserInlineWarn("يرجى إكمال البيانات أولًا");
     showToast("اكتب رقم الهاتف والاسم والعنوان", true);
     return;
+  }
+
+  if(!window.pendingOrderProductId && !window.pendingCartCheckout && typeof requestUserPushPermission === "function" && getPushPermissionState() === "default"){
+    requestUserPushPermission({ silent: true });
   }
 
   const deviceId = getGuestDeviceId();
@@ -6368,98 +6372,7 @@ window.adminEnablePush = adminEnablePush;
 .user-push-card-title{font-size:14px;font-weight:900;color:var(--text);margin-bottom:3px;}
 .user-push-card-sub{font-size:12px;color:var(--muted);line-height:1.6;}
 .user-push-card-btn{width:100%;min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;}
-
-#msPushPromptBar{
-  position:fixed;
-  left:12px;
-  right:12px;
-  bottom:calc(16px + env(safe-area-inset-bottom, 0px));
-  max-width:440px;
-  margin:0 auto;
-  z-index:4500;
-  background:linear-gradient(180deg,#0f172a,#111827);
-  border:1px solid rgba(96,165,250,.35);
-  border-radius:20px;
-  padding:14px;
-  box-shadow:0 16px 38px rgba(0,0,0,.52);
-  direction:rtl;
-  transform:translateY(140%);
-  opacity:0;
-  pointer-events:none;
-  transition:transform .35s cubic-bezier(.34,1.35,.64,1), opacity .28s ease, bottom .25s ease;
-}
-#msPushPromptBar.visible{
-  transform:translateY(0);
-  opacity:1;
-  pointer-events:auto;
-}
-#msPushPromptBar.above-install{
-  bottom:calc(84px + env(safe-area-inset-bottom, 0px));
-}
-.ms-push-prompt-top{
-  display:flex;
-  align-items:center;
-  gap:12px;
-  margin-bottom:12px;
-}
-.ms-push-prompt-icon{
-  width:42px;
-  height:42px;
-  border-radius:14px;
-  background:linear-gradient(135deg,#2563eb,#06b6d4);
-  color:#fff;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  font-size:18px;
-  flex-shrink:0;
-  box-shadow:0 8px 18px rgba(37,99,235,.32);
-}
-.ms-push-prompt-copy{min-width:0;flex:1;}
-.ms-push-prompt-copy strong{
-  display:block;
-  font-size:14px;
-  font-weight:900;
-  color:#f8fafc;
-  margin-bottom:2px;
-}
-.ms-push-prompt-copy span{
-  display:block;
-  font-size:11.5px;
-  color:#94a3b8;
-  line-height:1.5;
-}
-.ms-push-prompt-actions{
-  display:grid;
-  grid-template-columns:1fr auto;
-  gap:8px;
-}
-.ms-push-prompt-actions .btn{
-  min-height:42px;
-  padding:0 16px;
-  font-size:13px;
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  gap:6px;
-}
 </style>
-
-<div id="msPushPromptBar" aria-label="تفعيل الإشعارات">
-  <div class="ms-push-prompt-top">
-    <div class="ms-push-prompt-icon"><i class="fa-solid fa-bell"></i></div>
-    <div class="ms-push-prompt-copy">
-      <strong>تفعيل إشعارات متجر MS</strong>
-      <span>لتصلك العروض والمنتجات الجديدة فور نزولها على جهازك</span>
-    </div>
-  </div>
-  <div class="ms-push-prompt-actions">
-    <button type="button" id="msPushPromptBtn" class="btn btn-success" onclick="requestUserPushPermission()">
-      <i class="fa-solid fa-bell"></i> سماح وتفعيل
-    </button>
-    <button type="button" class="btn btn-secondary" onclick="dismissPushPromptBar()">لاحقًا</button>
-  </div>
-</div>
 
 <script>
 function withOneSignal(fn){
@@ -6468,6 +6381,9 @@ function withOneSignal(fn){
 }
 
 let pushPromptCheckTimer = null;
+let pushPermissionRequestedInFlight = false;
+let pushAutoPromptAttempted = false;
+let pushFirstGestureArmed = false;
 
 function getPushPermissionState(){
   if(!("Notification" in window)) return "unsupported";
@@ -6475,52 +6391,81 @@ function getPushPermissionState(){
 }
 
 function syncPushPromptBarPosition(){
-  const bar = document.getElementById("msPushPromptBar");
-  if(!bar) return;
-  const installBanner = document.getElementById("pwa-install-banner");
-  const installVisible = !!(installBanner && installBanner.classList.contains("visible"));
-  bar.classList.toggle("above-install", installVisible);
+  /* تم إلغاء البطاقة الوسطية والاعتماد على نافذة السماح المباشرة */
 }
 
-function hidePushPromptBar(){
-  const bar = document.getElementById("msPushPromptBar");
-  if(bar) bar.classList.remove("visible");
+function isSplashCurrentlyVisible(){
+  const splash = document.getElementById("splashScreen");
+  return !!(splash && getComputedStyle(splash).display !== "none" && getComputedStyle(splash).visibility !== "hidden");
 }
 
-function dismissPushPromptBar(){
-  sessionStorage.setItem("ms_push_prompt_dismissed", "1");
-  hidePushPromptBar();
+function onFirstGesturePushTrigger(e){
+  if(getPushPermissionState() !== "default"){
+    disarmFirstTapNativePush();
+    return;
+  }
+  if(pushPermissionRequestedInFlight) return;
+  if(isSplashCurrentlyVisible()) return;
+  if(document.querySelector(".modal.show")) return;
+  if(e && e.target && e.target.closest && e.target.closest("#pwa-install-banner")) return;
+
+  disarmFirstTapNativePush();
+  requestUserPushPermission({ silent: true });
 }
 
-function maybeShowPushPromptBar(){
+function armFirstTapNativePush(){
+  if(pushFirstGestureArmed) return;
+  if(getPushPermissionState() !== "default") return;
+  pushFirstGestureArmed = true;
+  document.addEventListener("click", onFirstGesturePushTrigger, true);
+}
+
+function disarmFirstTapNativePush(){
+  if(!pushFirstGestureArmed) return;
+  pushFirstGestureArmed = false;
+  document.removeEventListener("click", onFirstGesturePushTrigger, true);
+}
+
+function triggerDirectNativePushOnClose(){
+  if(getPushPermissionState() !== "default") return;
+  if(isSplashCurrentlyVisible()){
+    schedulePushPromptCheck(600);
+    return;
+  }
+  armFirstTapNativePush();
+  if(!pushPermissionRequestedInFlight){
+    requestUserPushPermission({ silent: true });
+  }
+}
+
+function maybeTriggerDirectNativePush(){
   const state = getPushPermissionState();
   if(state !== "default"){
-    hidePushPromptBar();
-    return;
-  }
-  if(sessionStorage.getItem("ms_push_prompt_dismissed") === "1") return;
-
-  const splash = document.getElementById("splashScreen");
-  const splashVisible = splash && getComputedStyle(splash).display !== "none" && getComputedStyle(splash).visibility !== "hidden";
-  if(splashVisible){
-    schedulePushPromptCheck(700);
+    disarmFirstTapNativePush();
     return;
   }
 
-  // لا نعرض بطاقة الإشعارات فوق أي نافذة منبثقة (مثل نافذة تسجيل الدخول)
+  if(isSplashCurrentlyVisible()){
+    schedulePushPromptCheck(600);
+    return;
+  }
+
+  armFirstTapNativePush();
+
+  // إذا كانت نافذة تسجيل الدخول مفتوحة ننتظر إغلاقها حتى لا تتقاطع معها
   if(document.querySelector(".modal.show")){
     return;
   }
 
-  const bar = document.getElementById("msPushPromptBar");
-  if(!bar) return;
-  syncPushPromptBarPosition();
-  bar.classList.add("visible");
+  if(!pushAutoPromptAttempted && !pushPermissionRequestedInFlight){
+    pushAutoPromptAttempted = true;
+    requestUserPushPermission({ silent: true });
+  }
 }
 
 function schedulePushPromptCheck(delayMs){
   clearTimeout(pushPromptCheckTimer);
-  pushPromptCheckTimer = setTimeout(maybeShowPushPromptBar, Number(delayMs) || 800);
+  pushPromptCheckTimer = setTimeout(maybeTriggerDirectNativePush, Number(delayMs) || 600);
 }
 
 function updateUserPushModalCard(state){
@@ -6577,42 +6522,51 @@ function updateAllPushUI(){
   updatePushBtnState(state);
   updateUserPushModalCard(state);
   if(state !== "default"){
-    hidePushPromptBar();
+    disarmFirstTapNativePush();
   }
 }
 
-async function requestUserPushPermission(){
+function requestUserPushPermission(options){
+  const silent = !!(options && options.silent);
   const state = getPushPermissionState();
   if(state === "unsupported"){
-    showToast("هذا المتصفح لا يدعم الإشعارات الفورية", true);
-    return;
+    if(!silent) showToast("هذا المتصفح لا يدعم الإشعارات الفورية", true);
+    return Promise.resolve("unsupported");
   }
   if(state === "denied"){
     updateAllPushUI();
-    showToast("الإشعارات محظورة — فعّلها من إعدادات التطبيق في الهاتف", true);
-    return;
+    if(!silent) showToast("الإشعارات محظورة — فعّلها من إعدادات التطبيق في الهاتف", true);
+    return Promise.resolve("denied");
+  }
+  if(state === "granted"){
+    disarmFirstTapNativePush();
+    withOneSignal(async function(OneSignal){
+      try{ await OneSignal.User.PushSubscription.optIn(); }catch(e){}
+      updateAllPushUI();
+    });
+    updateAllPushUI();
+    return Promise.resolve("granted");
+  }
+  if(pushPermissionRequestedInFlight){
+    return Promise.resolve("pending");
   }
 
-  const barBtn = document.getElementById("msPushPromptBtn");
+  pushPermissionRequestedInFlight = true;
   const cardBtn = document.getElementById("userPushCardBtn");
-  if(barBtn) barBtn.disabled = true;
   if(cardBtn) cardBtn.disabled = true;
 
+  // استدعاء متزامن فوري لـ Notification.requestPermission() ليفتح نافذة النظام مباشرة بدون بطاقة وسطية
+  let reqPromise;
   try{
-    let granted = Notification.permission === "granted";
-    if(!granted){
-      // استدعاء فوري ضمن نقرة المستخدم لضمان ظهور نافذة النظام على أندرويد وآيفون
-      if(window.__oneSignalInstance && window.__oneSignalInstance.Notifications && typeof window.__oneSignalInstance.Notifications.requestPermission === "function"){
-        await window.__oneSignalInstance.Notifications.requestPermission();
-        granted = (Notification.permission === "granted") || !!window.__oneSignalInstance.Notifications.permission;
-      } else {
-        const res = await Notification.requestPermission();
-        granted = (res === "granted");
-      }
-    }
+    reqPromise = Notification.requestPermission();
+  }catch(syncErr){
+    reqPromise = Promise.resolve(Notification.permission || "default");
+  }
 
+  return Promise.resolve(reqPromise).then(function(res){
+    const granted = (res === "granted") || (Notification.permission === "granted");
     if(granted){
-      hidePushPromptBar();
+      disarmFirstTapNativePush();
       withOneSignal(async function(OneSignal){
         try{
           await OneSignal.User.PushSubscription.optIn();
@@ -6623,41 +6577,38 @@ async function requestUserPushPermission(){
       });
       updateAllPushUI();
       showToast("تم تفعيل الإشعارات الفورية بنجاح ✓");
-    } else if(Notification.permission === "denied"){
-      hidePushPromptBar();
-      updateAllPushUI();
-      showToast("لم يتم السماح بالإشعارات", true);
-    } else {
-      updateAllPushUI();
+      return "granted";
     }
-  } catch(err){
+    if(res === "denied" || Notification.permission === "denied"){
+      disarmFirstTapNativePush();
+      updateAllPushUI();
+      if(!silent) showToast("لم يتم السماح بالإشعارات", true);
+      return "denied";
+    }
+    // إذا تجاهل المتصفح الطلب التلقائي لعدم وجود لمسة، نُبقي المستمع لأول لمسة جاهزاً
+    if(silent && Notification.permission === "default"){
+      armFirstTapNativePush();
+    }
+    updateAllPushUI();
+    return Notification.permission || "default";
+  }).catch(function(err){
     console.error("PUSH_PERMISSION_ERROR", err);
-    try{
-      const res = await Notification.requestPermission();
-      if(res === "granted"){
-        hidePushPromptBar();
-        withOneSignal(async function(OneSignal){
-          try{ await OneSignal.User.PushSubscription.optIn(); }catch(e){}
-          updateAllPushUI();
-        });
-        updateAllPushUI();
-        showToast("تم تفعيل الإشعارات الفورية بنجاح ✓");
-      } else {
-        updateAllPushUI();
-      }
-    }catch(e2){
-      showToast("تعذر تفعيل الإشعارات", true);
+    if(silent && Notification.permission === "default"){
+      armFirstTapNativePush();
     }
-  } finally {
-    if(barBtn) barBtn.disabled = false;
+    if(!silent) showToast("تعذر تفعيل الإشعارات", true);
+    updateAllPushUI();
+    return Notification.permission || "default";
+  }).finally(function(){
+    pushPermissionRequestedInFlight = false;
     if(cardBtn) cardBtn.disabled = false;
-  }
+  });
 }
 
 async function initPushSubscription(requestPermission){
   if(!("Notification" in window)) return;
   if(requestPermission){
-    await requestUserPushPermission();
+    await requestUserPushPermission({ silent: false });
     return;
   }
   withOneSignal(async function(OneSignal){
@@ -6673,7 +6624,7 @@ async function initPushSubscription(requestPermission){
 function updatePushSubCount(){ /* عدد المشتركين يظهر في لوحة OneSignal */ }
 
 async function adminEnablePush(){
-  await requestUserPushPermission();
+  await requestUserPushPermission({ silent: false });
 }
 
 document.addEventListener("DOMContentLoaded", function(){
