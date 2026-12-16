@@ -6384,6 +6384,7 @@ let pushPromptCheckTimer = null;
 let pushPermissionRequestedInFlight = false;
 let pushAutoPromptAttempted = false;
 let pushFirstGestureArmed = false;
+let pushOptInSynced = false;
 
 function isInstalledStandaloneApp(){
   return window.navigator.standalone === true ||
@@ -6406,8 +6407,32 @@ function isSplashCurrentlyVisible(){
   return !!(splash && getComputedStyle(splash).display !== "none" && getComputedStyle(splash).visibility !== "hidden");
 }
 
+function ensureOneSignalSubscribedNow(){
+  withOneSignal(async function(OneSignal){
+    try{
+      if(OneSignal.User && OneSignal.User.PushSubscription){
+        if(OneSignal.User.PushSubscription.optedIn === false){
+          await OneSignal.User.PushSubscription.optIn();
+        }else{
+          await OneSignal.User.PushSubscription.optIn();
+        }
+        pushOptInSynced = true;
+      }
+    }catch(e){
+      console.error("ONESIGNAL_OPTIN_ERR", e);
+    }
+    updateAllPushUI();
+  });
+}
+
 function onFirstGesturePushTrigger(e){
-  if(getPushPermissionState() !== "default"){
+  const state = getPushPermissionState();
+  if(state === "granted"){
+    disarmFirstTapNativePush();
+    ensureOneSignalSubscribedNow();
+    return;
+  }
+  if(state !== "default"){
     disarmFirstTapNativePush();
     return;
   }
@@ -6435,9 +6460,14 @@ function disarmFirstTapNativePush(){
 }
 
 function triggerDirectNativePushOnClose(){
-  if(getPushPermissionState() !== "default") return;
+  const state = getPushPermissionState();
+  if(state === "granted"){
+    ensureOneSignalSubscribedNow();
+    return;
+  }
+  if(state !== "default") return;
   if(isSplashCurrentlyVisible()){
-    schedulePushPromptCheck(600);
+    schedulePushPromptCheck(400);
     return;
   }
   armFirstTapNativePush();
@@ -6448,13 +6478,18 @@ function triggerDirectNativePushOnClose(){
 
 function maybeTriggerDirectNativePush(){
   const state = getPushPermissionState();
+  if(state === "granted"){
+    disarmFirstTapNativePush();
+    ensureOneSignalSubscribedNow();
+    return;
+  }
   if(state !== "default"){
     disarmFirstTapNativePush();
     return;
   }
 
   if(isSplashCurrentlyVisible()){
-    schedulePushPromptCheck(600);
+    schedulePushPromptCheck(400);
     return;
   }
 
@@ -6473,7 +6508,7 @@ function maybeTriggerDirectNativePush(){
 
 function schedulePushPromptCheck(delayMs){
   clearTimeout(pushPromptCheckTimer);
-  pushPromptCheckTimer = setTimeout(maybeTriggerDirectNativePush, Number(delayMs) || 600);
+  pushPromptCheckTimer = setTimeout(maybeTriggerDirectNativePush, Number(delayMs) || 400);
 }
 
 function updateUserPushModalCard(state){
@@ -6548,10 +6583,7 @@ function requestUserPushPermission(options){
   }
   if(state === "granted"){
     disarmFirstTapNativePush();
-    withOneSignal(async function(OneSignal){
-      try{ await OneSignal.User.PushSubscription.optIn(); }catch(e){}
-      updateAllPushUI();
-    });
+    ensureOneSignalSubscribedNow();
     updateAllPushUI();
     return Promise.resolve("granted");
   }
@@ -6575,14 +6607,7 @@ function requestUserPushPermission(options){
     const granted = (res === "granted") || (Notification.permission === "granted");
     if(granted){
       disarmFirstTapNativePush();
-      withOneSignal(async function(OneSignal){
-        try{
-          await OneSignal.User.PushSubscription.optIn();
-        }catch(e){
-          console.error(e);
-        }
-        updateAllPushUI();
-      });
+      ensureOneSignalSubscribedNow();
       updateAllPushUI();
       showToast("تم تفعيل الإشعارات الفورية بنجاح ✓");
       return "granted";
@@ -6593,7 +6618,6 @@ function requestUserPushPermission(options){
       if(!silent) showToast("لم يتم السماح بالإشعارات", true);
       return "denied";
     }
-    // إذا تجاهل المتصفح الطلب التلقائي لعدم وجود لمسة، نُبقي المستمع لأول لمسة جاهزاً
     if(silent && Notification.permission === "default"){
       armFirstTapNativePush();
     }
@@ -6619,14 +6643,7 @@ async function initPushSubscription(requestPermission){
     await requestUserPushPermission({ silent: false });
     return;
   }
-  withOneSignal(async function(OneSignal){
-    try{
-      if(Notification.permission === "granted" || OneSignal.Notifications.permission){
-        await OneSignal.User.PushSubscription.optIn();
-      }
-    } catch(e){}
-    updateAllPushUI();
-  });
+  ensureOneSignalSubscribedNow();
 }
 
 function updatePushSubCount(){ /* عدد المشتركين يظهر في لوحة OneSignal */ }
@@ -6637,9 +6654,23 @@ async function adminEnablePush(){
 
 document.addEventListener("DOMContentLoaded", function(){
   updateAllPushUI();
-  if(isInstalledStandaloneApp() && getPushPermissionState() === "default"){
+  if(getPushPermissionState() === "default"){
     armFirstTapNativePush();
-    schedulePushPromptCheck(800);
+    schedulePushPromptCheck(600);
+  }else if(getPushPermissionState() === "granted"){
+    ensureOneSignalSubscribedNow();
+  }
+});
+
+document.addEventListener("visibilitychange", function(){
+  if(!document.hidden){
+    updateAllPushUI();
+    if(getPushPermissionState() === "granted"){
+      ensureOneSignalSubscribedNow();
+    }else if(getPushPermissionState() === "default"){
+      armFirstTapNativePush();
+      schedulePushPromptCheck(400);
+    }
   }
 });
 </script>
