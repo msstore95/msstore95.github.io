@@ -137,7 +137,7 @@ img{background:#111827 !important;display:block;backface-visibility:hidden !impo
 <style id="guest-user-modal-fixes">
 #userDataModal input{caret-color:#ffffff;}#userDataModal input:-webkit-autofill,
 #userDataModal input:-webkit-autofill:hover,
-#userDataModal input:-webkit-autofill:focus{-webkit-text-fill-color:var(--text);transition:background-color 99999s ease-out 0s;box-shadow:0 0 0px 1000px var(--bg) inset;}#userDataModal .userdata-actions{align-items:stretch;}#userDataModal .userdata-actions .btn{min-height:52px;}@media (max-width:640px){#userDataModal .userdata-actions{display:grid !important;grid-template-columns:1fr 1fr;gap:10px;}#userDataModal .userdata-actions .btn-secondary{grid-column:1 / -1;}}
+#userDataModal input:-webkit-autofill:focus{-webkit-text-fill-color:var(--text);transition:background-color 99999s ease-out 0s;box-shadow:0 0 0px 1000px var(--bg) inset;}#userDataModal .userdata-actions{align-items:stretch;}#userDataModal .userdata-actions .btn{min-height:52px;}#userDataModal .userdata-actions.single-primary .btn{grid-column:1 / -1 !important;flex:1 1 100% !important;}.guest-phone-status{background:rgba(59,130,246,.14);color:#bfdbfe;border:1px solid rgba(59,130,246,.32);border-radius:14px;padding:10px 12px;font-size:13px;font-weight:800;text-align:center;}.guest-delete-confirm-box{margin-top:14px;background:rgba(220,38,38,.10);border:1px solid rgba(239,68,68,.35);border-radius:18px;padding:14px;display:grid;gap:10px;}.guest-delete-confirm-title{font-size:13px;font-weight:800;color:#fecaca;text-align:center;line-height:1.7;}.guest-delete-code-badge{background:rgba(15,23,42,.75);border:1px dashed rgba(248,113,113,.65);border-radius:14px;padding:10px 14px;font-size:26px;font-weight:900;letter-spacing:10px;color:#ffffff;text-align:center;direction:ltr;user-select:none;-webkit-user-select:none;}.guest-delete-confirm-box input{text-align:center;direction:ltr;font-size:18px;font-weight:900;letter-spacing:6px;}.guest-delete-code-error{color:#fca5a5;font-size:12px;font-weight:800;text-align:center;}.guest-delete-confirm-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;}.guest-delete-confirm-actions .btn{min-height:48px;}@media (max-width:640px){#userDataModal .userdata-actions{display:grid !important;grid-template-columns:1fr 1fr;gap:10px;}#userDataModal .userdata-actions .btn-secondary{grid-column:1 / -1;}}
 
 
 </style>
@@ -1041,6 +1041,20 @@ OneSignalDeferred.push(async function(OneSignal){
   notifyButton:{enable:false},
   allowLocalhostAsSecureOrigin:true
  });
+ window.__oneSignalInstance = OneSignal;
+ try{
+  if("Notification" in window && Notification.permission === "granted"){
+   await OneSignal.User.PushSubscription.optIn();
+  }
+ }catch(e){}
+ try{
+  if(OneSignal.Notifications && typeof OneSignal.Notifications.addEventListener === "function"){
+   OneSignal.Notifications.addEventListener("permissionChange", function(){
+    if(typeof updateAllPushUI === "function") updateAllPushUI();
+   });
+  }
+ }catch(e){}
+ if(typeof updateAllPushUI === "function") updateAllPushUI();
 });
 </script>
 
@@ -1092,7 +1106,7 @@ OneSignalDeferred.push(async function(OneSignal){
             </button>
             <button type="button" class="header-menu-item" onclick="closeHeaderMenu(); openUserDataModal(true);">
               <i class="fa-solid fa-user"></i>
-              <span>بياناتي</span>
+              <span>حسابي</span>
             </button>
             <button type="button" class="header-menu-item" onclick="closeHeaderMenu(); openModal('aboutModal');">
               <i class="fa-solid fa-circle-info"></i>
@@ -4146,6 +4160,9 @@ function closeById(id, fromBack = false){
   if(!fromBack){
     clearOverlayHash('#modal-' + id);
   }
+  if(id === "userDataModal" && typeof schedulePushPromptCheck === "function"){
+    schedulePushPromptCheck(650);
+  }
   if(restoreActiveProductPosition()) return;
   if(typeof lastScrollYBeforeOverlay === 'number'){
     requestAnimationFrame(() => window.scrollTo(0, lastScrollYBeforeOverlay));
@@ -4263,21 +4280,36 @@ function toggleDescExpand(el){
   <div id="userDataModal" class="modal" onclick="closeModal(event,'userDataModal')">
     <div class="modal-card" onclick="event.stopPropagation()">
       <div class="modal-head">
-        <h3 class="modal-title">أكمل بياناتك</h3>
+        <h3 class="modal-title" id="userDataModalTitle">تسجيل الدخول</h3>
         <button class="close-btn" onclick="closeById('userDataModal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
       
       <div class="userdata-form-grid">
-        <div class="field"><label>رقم الهاتف</label><input type="text" id="userPhoneInput" placeholder="مثال: 077xxxxxxx" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" inputmode="tel" enterkeyhint="done" oninput="onGuestPhoneInputLookup(this.value)" onblur="onGuestPhoneInputLookup(this.value, true)" /></div>
-        <div id="guestPhoneLookupHint" class="hidden" style="background:rgba(34,197,94,.14);color:#bbf7d0;border:1px solid rgba(34,197,94,.32);border-radius:14px;padding:10px 12px;font-size:13px;font-weight:800;text-align:center;">تم العثور على بياناتك السابقة واستعادتها تلقائيًا</div>
-        <div class="field"><label>الاسم</label><input type="text" id="userNameInput" placeholder="اكتب اسمك" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" inputmode="text" /></div>
-        <div class="field"><label>العنوان</label><input type="text" id="userAddressInput" placeholder="مثال: بغداد - الكرخ" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" inputmode="text" /></div>
+        <div class="field"><label>رقم الهاتف</label><input type="text" id="userPhoneInput" placeholder="مثال: 077xxxxxxx" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" inputmode="tel" enterkeyhint="done" oninput="onGuestPhoneInputLookup(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault(); handleGuestPhoneContinue();}" /></div>
+        <div id="guestPhoneLookupHint" class="guest-phone-status hidden">جاري التحقق من الرقم...</div>
+        <div id="guestExtraFields" class="userdata-form-grid hidden">
+          <div class="field"><label>الاسم</label><input type="text" id="userNameInput" placeholder="اكتب اسمك" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" inputmode="text" /></div>
+          <div class="field"><label>العنوان</label><input type="text" id="userAddressInput" placeholder="مثال: بغداد - الكرخ" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" inputmode="text" /></div>
+        </div>
       </div>
       <div id="guestUserInlineWarn" class="hidden" style="margin-top:10px;background:rgba(220,38,38,.16);color:#fecaca;border:1px solid rgba(239,68,68,.32);border-radius:14px;padding:12px 14px;font-size:14px;font-weight:800;text-align:center;">يرجى إكمال البيانات أولًا</div>
-      <div class="userdata-actions row-actions">
-        <button class="btn btn-success" onclick="saveGuestUserData()">حفظ البيانات</button>
-        <button class="btn btn-danger" onclick="deleteGuestUserData()">حذف بياناتي</button>
-        <button class="btn btn-secondary" onclick="skipGuestUserData()">تخطي التسجيل الآن</button>
+      <div id="guestUserActionsRow" class="userdata-actions row-actions single-primary">
+        <button id="guestContinueBtn" class="btn btn-success" onclick="handleGuestPhoneContinue()">متابعة</button>
+        <button id="guestSaveBtn" class="btn btn-success hidden" onclick="saveGuestUserData()">حفظ البيانات</button>
+        <button id="guestDeleteTriggerBtn" class="btn btn-danger hidden" onclick="openGuestDeleteConfirm()">حذف الحساب</button>
+        <button id="guestSkipBtn" class="btn btn-secondary" onclick="skipGuestUserData()">تخطي التسجيل الآن</button>
+      </div>
+      <div id="guestDeleteConfirmBox" class="guest-delete-confirm-box hidden">
+        <div class="guest-delete-confirm-title">لتأكيد حذف الحساب نهائيًا، اكتب الرمز المكوّن من 4 أرقام:</div>
+        <div id="guestDeleteCodeDisplay" class="guest-delete-code-badge">0000</div>
+        <div class="field" style="margin-bottom:0;">
+          <input type="text" id="guestDeleteCodeInput" maxlength="4" placeholder="----" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" inputmode="numeric" enterkeyhint="done" onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmGuestAccountDeletion();}" />
+        </div>
+        <div id="guestDeleteCodeError" class="guest-delete-code-error hidden">الرمز غير صحيح، أعد كتابة الأرقام الأربعة</div>
+        <div class="guest-delete-confirm-actions">
+          <button type="button" class="btn btn-danger" onclick="confirmGuestAccountDeletion()">تأكيد الحذف</button>
+          <button type="button" class="btn btn-secondary" onclick="cancelGuestDeleteConfirm()">إلغاء</button>
+        </div>
       </div>
     </div>
   </div>
@@ -4353,6 +4385,22 @@ function getActiveGuestRecordKey(preferredPhone){
   return phoneKey || getGuestDeviceId();
 }
 
+window.guestModalMode = "phone"; // "phone" | "register" | "profile"
+window.pendingDeleteConfirmCode = "";
+window.guestLookupRequestSeq = 0;
+
+function normalizeNumericDigits(value){
+  const arabicDigits = "٠١٢٣٤٥٦٧٨٩";
+  const persianDigits = "۰۱۲۳۴۵۶۷۸۹";
+  return String(value || "").trim().split("").map(ch => {
+    const ai = arabicDigits.indexOf(ch);
+    if(ai !== -1) return String(ai);
+    const pi = persianDigits.indexOf(ch);
+    if(pi !== -1) return String(pi);
+    return ch;
+  }).join("").replace(/\D/g, "");
+}
+
 function hideGuestPhoneLookupHint(){
   const hint = document.getElementById("guestPhoneLookupHint");
   if(hint) hint.classList.add("hidden");
@@ -4361,8 +4409,106 @@ function hideGuestPhoneLookupHint(){
 function showGuestPhoneLookupHint(message){
   const hint = document.getElementById("guestPhoneLookupHint");
   if(!hint) return;
-  hint.textContent = message || "تم العثور على بياناتك السابقة واستعادتها تلقائيًا";
+  hint.textContent = message || "جاري التحقق من الرقم...";
   hint.classList.remove("hidden");
+}
+
+function setGuestModalMode(mode){
+  window.guestModalMode = mode || "phone";
+  const titleEl = document.getElementById("userDataModalTitle");
+  const extraEl = document.getElementById("guestExtraFields");
+  const actionsRow = document.getElementById("guestUserActionsRow");
+  const continueBtn = document.getElementById("guestContinueBtn");
+  const saveBtn = document.getElementById("guestSaveBtn");
+  const deleteTriggerBtn = document.getElementById("guestDeleteTriggerBtn");
+  const skipBtn = document.getElementById("guestSkipBtn");
+
+  cancelGuestDeleteConfirm();
+  hideGuestPhoneLookupHint();
+
+  if(mode === "profile"){
+    if(titleEl) titleEl.textContent = "حسابي";
+    if(extraEl) extraEl.classList.remove("hidden");
+    if(actionsRow) actionsRow.classList.remove("single-primary");
+    if(continueBtn) continueBtn.classList.add("hidden");
+    if(saveBtn){
+      saveBtn.textContent = "حفظ التعديلات";
+      saveBtn.classList.remove("hidden");
+    }
+    if(deleteTriggerBtn) deleteTriggerBtn.classList.remove("hidden");
+    if(skipBtn) skipBtn.classList.add("hidden");
+  }else if(mode === "register"){
+    if(titleEl) titleEl.textContent = "أكمل بياناتك";
+    if(extraEl) extraEl.classList.remove("hidden");
+    if(actionsRow) actionsRow.classList.add("single-primary");
+    if(continueBtn) continueBtn.classList.add("hidden");
+    if(saveBtn){
+      saveBtn.textContent = "حفظ البيانات";
+      saveBtn.classList.remove("hidden");
+    }
+    if(deleteTriggerBtn) deleteTriggerBtn.classList.add("hidden");
+    if(skipBtn) skipBtn.classList.remove("hidden");
+  }else{
+    if(titleEl) titleEl.textContent = "تسجيل الدخول";
+    if(extraEl) extraEl.classList.add("hidden");
+    if(actionsRow) actionsRow.classList.add("single-primary");
+    if(continueBtn) continueBtn.classList.remove("hidden");
+    if(saveBtn) saveBtn.classList.add("hidden");
+    if(deleteTriggerBtn) deleteTriggerBtn.classList.add("hidden");
+    if(skipBtn) skipBtn.classList.remove("hidden");
+  }
+}
+
+function openGuestDeleteConfirm(){
+  if(!isGuestUserDataComplete()) return;
+  const code = String(Math.floor(1000 + Math.random() * 9000));
+  window.pendingDeleteConfirmCode = code;
+  const codeEl = document.getElementById("guestDeleteCodeDisplay");
+  const box = document.getElementById("guestDeleteConfirmBox");
+  const input = document.getElementById("guestDeleteCodeInput");
+  const errEl = document.getElementById("guestDeleteCodeError");
+  const triggerBtn = document.getElementById("guestDeleteTriggerBtn");
+  if(codeEl) codeEl.textContent = code;
+  if(input) input.value = "";
+  if(errEl) errEl.classList.add("hidden");
+  if(triggerBtn) triggerBtn.classList.add("hidden");
+  if(box){
+    box.classList.remove("hidden");
+    setTimeout(() => {
+      try{ box.scrollIntoView({behavior:"smooth", block:"center"}); }catch(e){}
+      try{ if(input) input.focus(); }catch(e){}
+    }, 80);
+  }
+}
+
+function cancelGuestDeleteConfirm(){
+  window.pendingDeleteConfirmCode = "";
+  const box = document.getElementById("guestDeleteConfirmBox");
+  const input = document.getElementById("guestDeleteCodeInput");
+  const errEl = document.getElementById("guestDeleteCodeError");
+  const triggerBtn = document.getElementById("guestDeleteTriggerBtn");
+  if(box) box.classList.add("hidden");
+  if(input) input.value = "";
+  if(errEl) errEl.classList.add("hidden");
+  if(triggerBtn && window.guestModalMode === "profile"){
+    triggerBtn.classList.remove("hidden");
+  }
+}
+
+async function confirmGuestAccountDeletion(){
+  const inputEl = document.getElementById("guestDeleteCodeInput");
+  const errEl = document.getElementById("guestDeleteCodeError");
+  const typed = normalizeNumericDigits(inputEl ? inputEl.value : "");
+  if(!window.pendingDeleteConfirmCode || typed !== window.pendingDeleteConfirmCode){
+    if(errEl){
+      errEl.textContent = "الرمز غير صحيح، أعد كتابة الأرقام الأربعة";
+      errEl.classList.remove("hidden");
+    }
+    showToast("رمز التأكيد غير صحيح", true);
+    if(inputEl) inputEl.focus();
+    return;
+  }
+  await deleteGuestUserData(false);
 }
 
 async function findGuestRecordByPhone(rawPhone){
@@ -4410,43 +4556,148 @@ async function findGuestRecordByPhone(rawPhone){
   };
 }
 
+async function completeExistingGuestLogin(found){
+  if(!found || !found.data) return false;
+  const deviceId = getGuestDeviceId();
+  const normPhone = normalizeGuestPhone(found.data.phone) || found.data.phone;
+  const canonicalKey = getGuestPhoneStorageKey(normPhone) || deviceId;
+  const foundRaw = found.raw || {};
+
+  try{
+    await Promise.all([
+      db.ref("guestUsersDeleted/" + canonicalKey).remove(),
+      db.ref("guestUsersDeleted/" + deviceId).remove()
+    ]);
+  }catch(e){}
+  window.guestDeletionBlocked = false;
+
+  try{
+    await db.ref("guestUsers/" + canonicalKey).update({
+      name: found.data.name || "",
+      address: found.data.address || "",
+      phone: normPhone,
+      deviceId: deviceId,
+      isOnline: true,
+      lastSeen: firebase.database.ServerValue.TIMESTAMP,
+      createdAt: foundRaw.createdAt || firebase.database.ServerValue.TIMESTAMP,
+      updatedAt: firebase.database.ServerValue.TIMESTAMP,
+      ua: navigator.userAgent || ""
+    });
+    if(found.key && found.key !== canonicalKey){
+      await db.ref("guestUsers/" + found.key).remove();
+    }
+  }catch(err){
+    console.error(err);
+  }
+
+  setGuestUserData({
+    name: found.data.name || "",
+    address: found.data.address || "",
+    phone: normPhone,
+    updatedAt: Date.now()
+  });
+
+  localStorage.removeItem("ms_user_data_sent_once");
+  sessionStorage.removeItem("ms_guest_info_sent");
+  sessionStorage.removeItem("ms_guest_data_prompt_skipped");
+  sessionStorage.removeItem("ms_guest_data_force_closed");
+  hideGuestUserInlineWarn();
+  hideGuestPhoneLookupHint();
+  updateGuestUserBtn();
+  closeById("userDataModal");
+  showToast("أهلاً بعودتك، " + (found.data.name || ""));
+
+  if(window.pendingOrderProductId){
+    const pending = window.pendingOrderProductId;
+    window.pendingOrderProductId = null;
+    setTimeout(() => proceedOrderForProduct(pending), 220);
+  }else if(window.pendingCartCheckout){
+    window.pendingCartCheckout = false;
+    setTimeout(() => proceedCartCheckout(), 220);
+  }
+  return true;
+}
+
 let guestPhoneLookupTimer = null;
 let lastLookedUpGuestPhone = "";
 
-function onGuestPhoneInputLookup(rawValue, immediate){
-  clearTimeout(guestPhoneLookupTimer);
+async function runGuestPhoneCheck(rawValue, isManual){
+  if(window.guestModalMode === "profile") return;
   const norm = normalizeGuestPhone(rawValue);
-  if(norm.length < 10){
-    lastLookedUpGuestPhone = "";
+
+  if(!norm || norm.length < 10){
+    if(isManual){
+      showGuestUserInlineWarn("يرجى إدخال رقم هاتف صحيح");
+      showToast("اكتب رقم هاتف صحيح أولًا", true);
+    }
+    return;
+  }
+
+  if(!isManual && norm.length < 11){
+    return;
+  }
+
+  if(!isManual && lastLookedUpGuestPhone === norm){
+    return;
+  }
+
+  const reqSeq = ++window.guestLookupRequestSeq;
+  hideGuestUserInlineWarn();
+  showGuestPhoneLookupHint("جاري التحقق من الرقم...");
+
+  try{
+    const found = await findGuestRecordByPhone(norm);
+    if(reqSeq !== window.guestLookupRequestSeq) return;
+    if(window.guestModalMode === "profile") return;
+
+    lastLookedUpGuestPhone = norm;
+
+    if(found){
+      await completeExistingGuestLogin(found);
+      return;
+    }
+
+    hideGuestPhoneLookupHint();
+    if(window.guestModalMode !== "register"){
+      setGuestModalMode("register");
+      setVal("userNameInput", "");
+      setVal("userAddressInput", "");
+      setTimeout(() => {
+        try{
+          const nameEl = document.getElementById("userNameInput");
+          if(nameEl) nameEl.focus();
+        }catch(e){}
+      }, 90);
+    }
+  }catch(err){
+    console.error(err);
+    hideGuestPhoneLookupHint();
+    if(isManual){
+      setGuestModalMode("register");
+    }
+  }
+}
+
+function onGuestPhoneInputLookup(rawValue){
+  if(window.guestModalMode === "profile") return;
+  clearTimeout(guestPhoneLookupTimer);
+  hideGuestUserInlineWarn();
+  const norm = normalizeGuestPhone(rawValue);
+  if(norm.length < 11){
+    if(lastLookedUpGuestPhone && lastLookedUpGuestPhone !== norm){
+      lastLookedUpGuestPhone = "";
+    }
     hideGuestPhoneLookupHint();
     return;
   }
-  const runLookup = async () => {
-    if(lastLookedUpGuestPhone === norm && isGuestUserPayloadComplete({
-      name: val("userNameInput"),
-      address: val("userAddressInput"),
-      phone: rawValue
-    })){
-      return;
-    }
-    const found = await findGuestRecordByPhone(norm);
-    lastLookedUpGuestPhone = norm;
-    if(!found) return;
+  guestPhoneLookupTimer = setTimeout(() => {
+    runGuestPhoneCheck(rawValue, false);
+  }, 260);
+}
 
-    const currentName = val("userNameInput").trim();
-    const currentAddress = val("userAddressInput").trim();
-    if(!currentName || currentName === found.data.name){
-      setVal("userNameInput", found.data.name || "");
-    }
-    if(!currentAddress || currentAddress === found.data.address){
-      setVal("userAddressInput", found.data.address || "");
-    }
-    hideGuestUserInlineWarn();
-    showGuestPhoneLookupHint("تم العثور على بياناتك السابقة واستعادتها تلقائيًا");
-  };
-
-  if(immediate) runLookup();
-  else guestPhoneLookupTimer = setTimeout(runLookup, 350);
+async function handleGuestPhoneContinue(){
+  clearTimeout(guestPhoneLookupTimer);
+  await runGuestPhoneCheck(val("userPhoneInput"), true);
 }
 
 async function restoreGuestUserDataFromRemote(forceRefresh, preferredPhone){
@@ -4578,19 +4829,23 @@ async function deleteGuestUserData(silent){
   clearGuestUserData();
   localStorage.removeItem("ms_guest_last_phone");
   lastLookedUpGuestPhone = "";
+  window.pendingDeleteConfirmCode = "";
   sessionStorage.removeItem("ms_guest_data_prompt_skipped");
   sessionStorage.removeItem("ms_guest_data_force_closed");
   window.pendingOrderProductId = null;
+  window.pendingCartCheckout = false;
+  cancelGuestDeleteConfirm();
   fillGuestUserModal();
   hideGuestUserInlineWarn();
   hideGuestPhoneLookupHint();
+  setGuestModalMode("phone");
   updateGuestUserBtn();
 
   if(!silent){
+    closeById("userDataModal");
     if(hadData){
-      showToast("تم حذف بياناتك");
+      showToast("تم حذف الحساب بنجاح");
     }
-    openUserDataModal(true);
   }
 }
 
@@ -4612,11 +4867,11 @@ function updateGuestUserBtn(){
   if(!btn) return;
   if(isGuestUserDataComplete()){
     btn.classList.add("userdata-user-btn-ready");
-    btn.title = "بياناتي";
+    btn.title = "حسابي";
     btn.innerHTML = '<i class="fa-solid fa-user-check"></i>';
   }else{
     btn.classList.remove("userdata-user-btn-ready");
-    btn.title = "أكمل بياناتك";
+    btn.title = "تسجيل الدخول";
     btn.innerHTML = '<i class="fa-solid fa-user"></i>';
   }
 }
@@ -4644,15 +4899,25 @@ function hideGuestUserInlineWarn(){
   if(box) box.classList.add("hidden");
 }
 async function openUserDataModal(forceOpen){
+  clearTimeout(guestPhoneLookupTimer);
+  lastLookedUpGuestPhone = "";
   fillGuestUserModal();
   if(forceOpen){
     sessionStorage.removeItem("ms_guest_data_force_closed");
+  }
+  if(isGuestUserDataComplete()){
+    setGuestModalMode("profile");
+  }else{
+    setGuestModalMode("phone");
   }
   openModal("userDataModal");
   updateGuestUserBtn();
 
   if(!isGuestUserDataComplete()){
-    await restoreGuestUserDataFromRemote(false);
+    const restored = await restoreGuestUserDataFromRemote(false);
+    if(restored && isGuestUserPayloadComplete(restored)){
+      setGuestModalMode("profile");
+    }
   }
 
   setTimeout(() => {
@@ -4665,23 +4930,30 @@ async function openUserDataModal(forceOpen){
 
 function skipGuestUserData(){
   hideGuestUserInlineWarn();
+  cancelGuestDeleteConfirm();
   sessionStorage.setItem("ms_guest_data_prompt_skipped", "true");
   closeById("userDataModal");
 }
 
 async function saveGuestUserData(){
+  const wasProfileMode = window.guestModalMode === "profile";
+  const previousPhone = normalizeGuestPhone(getGuestUserData().phone || "");
   let name = val("userNameInput").trim();
   let address = val("userAddressInput").trim();
   const rawPhone = val("userPhoneInput").trim();
   const phone = normalizeGuestPhone(rawPhone);
 
-  if(phone && (!name || !address)){
+  if(!phone || phone.length < 10){
+    showGuestUserInlineWarn("يرجى إدخال رقم هاتف صحيح");
+    showToast("اكتب رقم هاتف صحيح", true);
+    return;
+  }
+
+  if(!wasProfileMode && (!name || !address)){
     const existing = await findGuestRecordByPhone(phone);
     if(existing){
-      if(!name) name = existing.data.name || "";
-      if(!address) address = existing.data.address || "";
-      setVal("userNameInput", name);
-      setVal("userAddressInput", address);
+      await completeExistingGuestLogin(existing);
+      return;
     }
   }
 
@@ -4693,6 +4965,7 @@ async function saveGuestUserData(){
 
   const deviceId = getGuestDeviceId();
   const canonicalKey = getGuestPhoneStorageKey(phone) || deviceId;
+  const previousKey = previousPhone ? getGuestPhoneStorageKey(previousPhone) : "";
 
   const payload = {
     name,
@@ -4735,13 +5008,17 @@ async function saveGuestUserData(){
     if(deviceId && deviceId !== canonicalKey){
       await db.ref("guestUsers/" + deviceId).remove();
     }
+    if(wasProfileMode && previousKey && previousKey !== canonicalKey){
+      await db.ref("guestUsers/" + previousKey).remove();
+    }
   }catch(err){
     console.error(err);
   }
 
   hideGuestUserInlineWarn();
   hideGuestPhoneLookupHint();
-  showToast("تم حفظ بياناتك");
+  cancelGuestDeleteConfirm();
+  showToast(wasProfileMode ? "تم تحديث بياناتك" : "تم حفظ بياناتك");
   closeById("userDataModal");
 
   if(window.pendingOrderProductId){
@@ -5720,6 +5997,18 @@ document.addEventListener("DOMContentLoaded", async function(){
         <h3 class="modal-title">الإشعارات</h3>
         <button class="close-btn" onclick="closeById('notificationsModal')"><i class="fa-solid fa-xmark"></i></button>
       </div>
+      <div id="userPushBannerCard" class="user-push-card hidden">
+        <div class="user-push-card-head">
+          <div class="user-push-card-icon"><i class="fa-solid fa-bell"></i></div>
+          <div class="user-push-card-text">
+            <div class="user-push-card-title" id="userPushCardTitle">تفعيل الإشعارات الفورية</div>
+            <div class="user-push-card-sub" id="userPushCardSub">فعّل الإشعارات لتصلك العروض والمنتجات الجديدة حتى والتطبيق مغلق</div>
+          </div>
+        </div>
+        <button type="button" id="userPushCardBtn" class="btn btn-primary user-push-card-btn" onclick="requestUserPushPermission()">
+          <i class="fa-solid fa-bell"></i> تفعيل الإشعارات الآن
+        </button>
+      </div>
       <div id="notificationsList" class="admin-list"></div>
     </div>
   </div>
@@ -5749,6 +6038,7 @@ function getDeviceIdForGuest(){
 
 function openNotificationsModal(){
   renderUserNotifications();
+  if(typeof updateAllPushUI === "function") updateAllPushUI();
   openModal("notificationsModal");
   const badge = document.getElementById("notifyBadge");
   if(badge){
@@ -6037,31 +6327,227 @@ window.adminEnablePush = adminEnablePush;
 </script>
 
 <!-- ── Web Push (OneSignal) ─────────────────────────────────────────── -->
+<style id="ms-push-prompt-css">
+.user-push-card{
+  background:linear-gradient(135deg,rgba(37,99,235,.14),rgba(6,182,212,.10));
+  border:1px solid rgba(96,165,250,.32);
+  border-radius:18px;
+  padding:14px;
+  margin-bottom:14px;
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+}
+.user-push-card.is-denied{
+  background:rgba(239,68,68,.10);
+  border-color:rgba(239,68,68,.30);
+}
+.user-push-card-head{
+  display:flex;
+  align-items:center;
+  gap:12px;
+}
+.user-push-card-icon{
+  width:42px;
+  height:42px;
+  border-radius:14px;
+  background:linear-gradient(135deg,#2563eb,#06b6d4);
+  color:#fff;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:18px;
+  flex-shrink:0;
+  box-shadow:0 8px 20px rgba(37,99,235,.28);
+}
+.user-push-card.is-denied .user-push-card-icon{
+  background:linear-gradient(135deg,#ef4444,#dc2626);
+  box-shadow:0 8px 20px rgba(239,68,68,.24);
+}
+.user-push-card-text{min-width:0;flex:1;}
+.user-push-card-title{font-size:14px;font-weight:900;color:var(--text);margin-bottom:3px;}
+.user-push-card-sub{font-size:12px;color:var(--muted);line-height:1.6;}
+.user-push-card-btn{width:100%;min-height:44px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;}
+
+#msPushPromptBar{
+  position:fixed;
+  left:12px;
+  right:12px;
+  bottom:calc(16px + env(safe-area-inset-bottom, 0px));
+  max-width:440px;
+  margin:0 auto;
+  z-index:4500;
+  background:linear-gradient(180deg,#0f172a,#111827);
+  border:1px solid rgba(96,165,250,.35);
+  border-radius:20px;
+  padding:14px;
+  box-shadow:0 16px 38px rgba(0,0,0,.52);
+  direction:rtl;
+  transform:translateY(140%);
+  opacity:0;
+  pointer-events:none;
+  transition:transform .35s cubic-bezier(.34,1.35,.64,1), opacity .28s ease, bottom .25s ease;
+}
+#msPushPromptBar.visible{
+  transform:translateY(0);
+  opacity:1;
+  pointer-events:auto;
+}
+#msPushPromptBar.above-install{
+  bottom:calc(84px + env(safe-area-inset-bottom, 0px));
+}
+.ms-push-prompt-top{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  margin-bottom:12px;
+}
+.ms-push-prompt-icon{
+  width:42px;
+  height:42px;
+  border-radius:14px;
+  background:linear-gradient(135deg,#2563eb,#06b6d4);
+  color:#fff;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:18px;
+  flex-shrink:0;
+  box-shadow:0 8px 18px rgba(37,99,235,.32);
+}
+.ms-push-prompt-copy{min-width:0;flex:1;}
+.ms-push-prompt-copy strong{
+  display:block;
+  font-size:14px;
+  font-weight:900;
+  color:#f8fafc;
+  margin-bottom:2px;
+}
+.ms-push-prompt-copy span{
+  display:block;
+  font-size:11.5px;
+  color:#94a3b8;
+  line-height:1.5;
+}
+.ms-push-prompt-actions{
+  display:grid;
+  grid-template-columns:1fr auto;
+  gap:8px;
+}
+.ms-push-prompt-actions .btn{
+  min-height:42px;
+  padding:0 16px;
+  font-size:13px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+}
+</style>
+
+<div id="msPushPromptBar" aria-label="تفعيل الإشعارات">
+  <div class="ms-push-prompt-top">
+    <div class="ms-push-prompt-icon"><i class="fa-solid fa-bell"></i></div>
+    <div class="ms-push-prompt-copy">
+      <strong>تفعيل إشعارات متجر MS</strong>
+      <span>لتصلك العروض والمنتجات الجديدة فور نزولها على جهازك</span>
+    </div>
+  </div>
+  <div class="ms-push-prompt-actions">
+    <button type="button" id="msPushPromptBtn" class="btn btn-success" onclick="requestUserPushPermission()">
+      <i class="fa-solid fa-bell"></i> سماح وتفعيل
+    </button>
+    <button type="button" class="btn btn-secondary" onclick="dismissPushPromptBar()">لاحقًا</button>
+  </div>
+</div>
+
 <script>
 function withOneSignal(fn){
   window.OneSignalDeferred = window.OneSignalDeferred || [];
   window.OneSignalDeferred.push(fn);
 }
 
-async function initPushSubscription(requestPermission){
-  if(!("Notification" in window)) return;
-  withOneSignal(async function(OneSignal){
-    try{
-      if(requestPermission){
-        await OneSignal.Notifications.requestPermission();
-      }
-      if(OneSignal.Notifications.permission){
-        await OneSignal.User.PushSubscription.optIn();
-        updatePushBtnState("granted");
-        if(requestPermission) showToast("تم تفعيل الإشعارات الفورية ✓");
-      } else if(Notification.permission === "denied"){
-        updatePushBtnState("denied");
-        if(requestPermission) showToast("لم يتم السماح بالإشعارات", true);
-      }
-    } catch(e){
-      if(requestPermission) showToast("تعذر تفعيل الإشعارات", true);
-    }
-  });
+let pushPromptCheckTimer = null;
+
+function getPushPermissionState(){
+  if(!("Notification" in window)) return "unsupported";
+  return Notification.permission || "default";
+}
+
+function syncPushPromptBarPosition(){
+  const bar = document.getElementById("msPushPromptBar");
+  if(!bar) return;
+  const installBanner = document.getElementById("pwa-install-banner");
+  const installVisible = !!(installBanner && installBanner.classList.contains("visible"));
+  bar.classList.toggle("above-install", installVisible);
+}
+
+function hidePushPromptBar(){
+  const bar = document.getElementById("msPushPromptBar");
+  if(bar) bar.classList.remove("visible");
+}
+
+function dismissPushPromptBar(){
+  sessionStorage.setItem("ms_push_prompt_dismissed", "1");
+  hidePushPromptBar();
+}
+
+function maybeShowPushPromptBar(){
+  const state = getPushPermissionState();
+  if(state !== "default"){
+    hidePushPromptBar();
+    return;
+  }
+  if(sessionStorage.getItem("ms_push_prompt_dismissed") === "1") return;
+
+  const splash = document.getElementById("splashScreen");
+  const splashVisible = splash && getComputedStyle(splash).display !== "none" && getComputedStyle(splash).visibility !== "hidden";
+  if(splashVisible){
+    schedulePushPromptCheck(700);
+    return;
+  }
+
+  // لا نعرض بطاقة الإشعارات فوق أي نافذة منبثقة (مثل نافذة تسجيل الدخول)
+  if(document.querySelector(".modal.show")){
+    return;
+  }
+
+  const bar = document.getElementById("msPushPromptBar");
+  if(!bar) return;
+  syncPushPromptBarPosition();
+  bar.classList.add("visible");
+}
+
+function schedulePushPromptCheck(delayMs){
+  clearTimeout(pushPromptCheckTimer);
+  pushPromptCheckTimer = setTimeout(maybeShowPushPromptBar, Number(delayMs) || 800);
+}
+
+function updateUserPushModalCard(state){
+  const card = document.getElementById("userPushBannerCard");
+  const titleEl = document.getElementById("userPushCardTitle");
+  const subEl = document.getElementById("userPushCardSub");
+  const btn = document.getElementById("userPushCardBtn");
+  if(!card) return;
+
+  if(state === "granted" || state === "unsupported"){
+    card.classList.add("hidden");
+    card.classList.remove("is-denied");
+    return;
+  }
+
+  card.classList.remove("hidden");
+  if(state === "denied"){
+    card.classList.add("is-denied");
+    if(titleEl) titleEl.textContent = "الإشعارات محظورة على هذا الجهاز";
+    if(subEl) subEl.textContent = "لتفعيلها افتح معلومات التطبيق أو إعدادات المتصفح ← الإشعارات ← سماح";
+    if(btn) btn.classList.add("hidden");
+  } else {
+    card.classList.remove("is-denied");
+    if(titleEl) titleEl.textContent = "تفعيل الإشعارات الفورية";
+    if(subEl) subEl.textContent = "فعّل الإشعارات لتصلك العروض والمنتجات الجديدة حتى والتطبيق مغلق";
+    if(btn) btn.classList.remove("hidden");
+  }
 }
 
 function updatePushBtnState(state){
@@ -6073,29 +6559,125 @@ function updatePushBtnState(state){
     btn.style.background = "linear-gradient(135deg,#16a34a,#22c55e)";
     btn.disabled = false;
     if(countEl) countEl.textContent = "هذا الجهاز مشترك في الإشعارات الفورية";
-  } else if(state === "denied"){
+  } else if(state === "denied" || state === "unsupported"){
     btn.innerHTML = '<i class="fa-solid fa-bell-slash"></i> محظورة في المتصفح';
     btn.style.background = "linear-gradient(135deg,#ef4444,#dc2626)";
     btn.disabled = true;
-    if(countEl) countEl.textContent = "يرجى السماح بالإشعارات من إعدادات المتصفح";
+    if(countEl) countEl.textContent = "يرجى السماح بالإشعارات من إعدادات التطبيق أو المتصفح";
   } else {
     btn.innerHTML = '<i class="fa-solid fa-bell"></i> تفعيل على هذا الجهاز';
+    btn.style.background = "";
     btn.disabled = false;
     if(countEl) countEl.textContent = "اضغط لتلقي الإشعارات الفورية على هذا الجهاز";
   }
 }
 
+function updateAllPushUI(){
+  const state = getPushPermissionState();
+  updatePushBtnState(state);
+  updateUserPushModalCard(state);
+  if(state !== "default"){
+    hidePushPromptBar();
+  }
+}
+
+async function requestUserPushPermission(){
+  const state = getPushPermissionState();
+  if(state === "unsupported"){
+    showToast("هذا المتصفح لا يدعم الإشعارات الفورية", true);
+    return;
+  }
+  if(state === "denied"){
+    updateAllPushUI();
+    showToast("الإشعارات محظورة — فعّلها من إعدادات التطبيق في الهاتف", true);
+    return;
+  }
+
+  const barBtn = document.getElementById("msPushPromptBtn");
+  const cardBtn = document.getElementById("userPushCardBtn");
+  if(barBtn) barBtn.disabled = true;
+  if(cardBtn) cardBtn.disabled = true;
+
+  try{
+    let granted = Notification.permission === "granted";
+    if(!granted){
+      // استدعاء فوري ضمن نقرة المستخدم لضمان ظهور نافذة النظام على أندرويد وآيفون
+      if(window.__oneSignalInstance && window.__oneSignalInstance.Notifications && typeof window.__oneSignalInstance.Notifications.requestPermission === "function"){
+        await window.__oneSignalInstance.Notifications.requestPermission();
+        granted = (Notification.permission === "granted") || !!window.__oneSignalInstance.Notifications.permission;
+      } else {
+        const res = await Notification.requestPermission();
+        granted = (res === "granted");
+      }
+    }
+
+    if(granted){
+      hidePushPromptBar();
+      withOneSignal(async function(OneSignal){
+        try{
+          await OneSignal.User.PushSubscription.optIn();
+        }catch(e){
+          console.error(e);
+        }
+        updateAllPushUI();
+      });
+      updateAllPushUI();
+      showToast("تم تفعيل الإشعارات الفورية بنجاح ✓");
+    } else if(Notification.permission === "denied"){
+      hidePushPromptBar();
+      updateAllPushUI();
+      showToast("لم يتم السماح بالإشعارات", true);
+    } else {
+      updateAllPushUI();
+    }
+  } catch(err){
+    console.error("PUSH_PERMISSION_ERROR", err);
+    try{
+      const res = await Notification.requestPermission();
+      if(res === "granted"){
+        hidePushPromptBar();
+        withOneSignal(async function(OneSignal){
+          try{ await OneSignal.User.PushSubscription.optIn(); }catch(e){}
+          updateAllPushUI();
+        });
+        updateAllPushUI();
+        showToast("تم تفعيل الإشعارات الفورية بنجاح ✓");
+      } else {
+        updateAllPushUI();
+      }
+    }catch(e2){
+      showToast("تعذر تفعيل الإشعارات", true);
+    }
+  } finally {
+    if(barBtn) barBtn.disabled = false;
+    if(cardBtn) cardBtn.disabled = false;
+  }
+}
+
+async function initPushSubscription(requestPermission){
+  if(!("Notification" in window)) return;
+  if(requestPermission){
+    await requestUserPushPermission();
+    return;
+  }
+  withOneSignal(async function(OneSignal){
+    try{
+      if(Notification.permission === "granted" || OneSignal.Notifications.permission){
+        await OneSignal.User.PushSubscription.optIn();
+      }
+    } catch(e){}
+    updateAllPushUI();
+  });
+}
+
 function updatePushSubCount(){ /* عدد المشتركين يظهر في لوحة OneSignal */ }
 
 async function adminEnablePush(){
-  await initPushSubscription(true);
+  await requestUserPushPermission();
 }
 
 document.addEventListener("DOMContentLoaded", function(){
-  if(!("Notification" in window)){ updatePushBtnState("denied"); return; }
-  if(Notification.permission === "granted") updatePushBtnState("granted");
-  else if(Notification.permission === "denied") updatePushBtnState("denied");
-  else updatePushBtnState("default");
+  updateAllPushUI();
 });
 </script>
 
@@ -6483,11 +7065,13 @@ body.dark-mode #pwa-ios-hint{background:#1e293b;border-color:#243041;color:#94a3
       if (hint) hint.style.display = 'none';
     }
     el.classList.add('visible');
+    if (typeof syncPushPromptBarPosition === 'function') syncPushPromptBarPosition();
   }
 
   function hideBanner() {
     var el = document.getElementById('pwa-install-banner');
     if (el) el.classList.remove('visible');
+    if (typeof syncPushPromptBarPosition === 'function') syncPushPromptBarPosition();
   }
 
   window.__dismissInstallBanner = function () {
@@ -6556,11 +7140,9 @@ body.dark-mode #pwa-ios-hint{background:#1e293b;border-color:#243041;color:#94a3
     /* 1 — show install bar */
     showBanner();
 
-    /* 2 — ask notification permission (OneSignal prompt, works on iOS too) */
-    if ('Notification' in window && Notification.permission === 'default') {
-      setTimeout(function () {
-        withOneSignal(function (OneSignal) { OneSignal.Slidedown.promptPush(); });
-      }, 1500);
+    /* 2 — show clear in-app push activation bar after splash & login modal (works in browser & installed PWA on Android/iOS) */
+    if (typeof schedulePushPromptCheck === 'function') {
+      schedulePushPromptCheck(1200);
     }
   });
 
@@ -6643,6 +7225,7 @@ body.modal-open{overflow:hidden !important;}
     if (isStandaloneMode()) return;
     var el = document.getElementById('pwa-install-banner');
     if (el) el.classList.add('visible');
+    if (typeof syncPushPromptBarPosition === 'function') syncPushPromptBarPosition();
     var btn = document.getElementById('pwa-install-banner-btn');
     if (btn) btn.style.display = '';
   }
