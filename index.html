@@ -1749,12 +1749,13 @@ OneSignalDeferred.push(async function(OneSignal){
 
 <script>
 const firebaseConfig = {
-  apiKey: "AIzaSyAn0y49jyaoLHyL6P7bce7IHcrsVNJ3ERM",
+  apiKey: "AIzaSyDakH4F8s6tmdSVTEFNXMInK5oQABPSSVo",
   authDomain: "msstore-5c5f4.firebaseapp.com",
   databaseURL: "https://msstore-5c5f4-default-rtdb.firebaseio.com",
   projectId: "msstore-5c5f4",
   storageBucket: "msstore-5c5f4.firebasestorage.app",
-  messagingSenderId: "254756613602"
+  messagingSenderId: "254756613602",
+  appId: "1:254756613602:web:98be2e7aec1bb125545dbb"
 };
 firebase.initializeApp(firebaseConfig);
 const db = firebase.database();
@@ -7287,19 +7288,25 @@ var fab=$('#fabAdmin');if(fab)new MutationObserver(refresh).observe(fab,{attribu
 #adminLogin .al-go{width:100%;height:48px;border:0;border-radius:14px;background:var(--accent,#b07d0a);color:#2a1d00;font:900 16px Tajawal,sans-serif}
 #adminLogin .al-x{width:100%;margin-top:8px;height:40px;border:0;background:transparent;color:var(--muted,#64748b);font:700 14px Tajawal,sans-serif}
 #adminLogin .al-go[disabled]{opacity:.6}
+#adminLogin .al-pw{position:relative}#adminLogin .al-pw input{padding-left:46px}#adminLogin .al-pw button{position:absolute;left:6px;top:4px;width:40px;height:40px;border:0;background:transparent;font-size:19px;opacity:.7}
+#adminLogin .al-code{font:11px monospace;color:var(--muted,#64748b);text-align:center;direction:ltr;margin:-4px 0 8px;min-height:12px}
+#adminLogin .al-forgot{width:100%;margin-top:6px;height:34px;border:0;background:transparent;color:var(--accent,#b07d0a);font:800 13px Tajawal,sans-serif}
 </style>
 <script id="admin-auth-js">
 (function(){
-var ADMIN_UID='nAcZggyBsjYoPl4ALkJuEgd2MPN2';
+var ADMIN_UID='g0E5SuXuZteq7urNA5RXTpb3UtX2';
 function box(){var b=document.getElementById('adminLogin');if(b)return b;b=document.createElement('div');b.id='adminLogin';
-b.innerHTML='<div class="al-card"><h3>دخول الإدارة</h3><p>سجّل دخولك بإيميلك وكلمة السر</p><input id="alEmail" type="email" autocomplete="username" placeholder="Email"><input id="alPass" type="password" autocomplete="current-password" placeholder="Password"><div class="al-err" id="alErr"></div><button class="al-go" id="alGo" type="button">دخول</button><button class="al-x" id="alX" type="button">إلغاء</button></div>';
+b.innerHTML='<div class="al-card"><h3>دخول الإدارة</h3><p>سجّل دخولك بإيميلك وكلمة السر</p><input id="alEmail" type="email" autocomplete="username" placeholder="Email"><div class="al-pw"><input id="alPass" type="password" autocomplete="current-password" placeholder="Password"><button type="button" id="alEye" aria-label="إظهار">👁</button></div><div class="al-err" id="alErr"></div><div class="al-code" id="alCode"></div><button class="al-go" id="alGo" type="button">دخول</button><button class="al-forgot" id="alForgot" type="button">نسيت كلمة السر؟</button><button class="al-x" id="alX" type="button">إلغاء</button></div>';
 document.body.appendChild(b);b.addEventListener('click',function(e){if(e.target===b)b.classList.remove('show')});
 b.querySelector('#alX').onclick=function(){b.classList.remove('show')};return b}
-function msg(e){var c=(e&&e.code)||'';if(c==='auth/too-many-requests')return 'محاولات كثيرة، انتظر شوية وجرب';if(c==='auth/network-request-failed')return 'ماكو اتصال بالإنترنت';if(c==='auth/invalid-email')return 'صيغة الإيميل غير صحيحة';return 'الإيميل أو كلمة السر غير صحيحة'}
-window.openAdminLogin=function(done){var b=box(),em=b.querySelector('#alEmail'),pw=b.querySelector('#alPass'),er=b.querySelector('#alErr'),go=b.querySelector('#alGo');er.textContent='';pw.value='';b.classList.add('show');setTimeout(function(){em.focus()},60);
+function msg(e){var c=(e&&e.code)||'';var m={'auth/too-many-requests':'محاولات كثيرة، انتظر شوية وجرب','auth/network-request-failed':'ماكو اتصال بالإنترنت','auth/invalid-email':'صيغة الإيميل غير صحيحة','auth/user-disabled':'هذا الحساب معطّل','auth/operation-not-allowed':'الدخول بالإيميل غير مفعّل بـ Firebase','auth/invalid-api-key':'مفتاح Firebase غير صالح','auth/api-key-not-valid.-please-pass-a-valid-api-key.':'مفتاح Firebase غير صالح','auth/internal-error':'خطأ داخلي من Firebase، جرب مرة ثانية'};
+if(m[c])return m[c];if(c==='auth/wrong-password'||c==='auth/user-not-found'||c==='auth/invalid-credential'||c==='auth/invalid-login-credentials')return 'الإيميل أو كلمة السر غير صحيحة';return 'تعذر الدخول'}
+window.openAdminLogin=function(done){var b=box(),em=b.querySelector('#alEmail'),pw=b.querySelector('#alPass'),er=b.querySelector('#alErr'),go=b.querySelector('#alGo');er.textContent='';b.querySelector('#alCode').textContent='';pw.value='';pw.type='password';b.classList.add('show');setTimeout(function(){em.focus()},60);
 function submit(){var e=em.value.trim(),p=pw.value;if(!e||!p){er.textContent='اكتب الإيميل وكلمة السر';return}go.disabled=true;er.textContent='';
 firebase.auth().signInWithEmailAndPassword(e,p).then(function(c){if(!c.user||c.user.uid!==ADMIN_UID){firebase.auth().signOut();er.textContent='هذا الحساب غير مخوّل للإدارة';return}
-pw.value='';b.classList.remove('show');isAdmin=true;updateAdminUI();if(typeof done==='function')done()}).catch(function(x){er.textContent=msg(x)}).then(function(){go.disabled=false})}
+pw.value='';b.classList.remove('show');isAdmin=true;updateAdminUI();if(typeof done==='function')done()}).catch(function(x){er.textContent=msg(x);b.querySelector('#alCode').textContent=(x&&(x.code||x.message)||'').toString().slice(0,90)}).then(function(){go.disabled=false})}
+b.querySelector('#alEye').onclick=function(){pw.type=pw.type==='password'?'text':'password'};
+b.querySelector('#alForgot').onclick=function(){var e=em.value.trim();if(!e){er.textContent='اكتب إيميلك أولاً ثم اضغط نسيت كلمة السر';return}er.textContent='';firebase.auth().sendPasswordResetEmail(e).then(function(){er.style.color='#16a34a';er.textContent='أرسلنا رابط تغيير كلمة السر لإيميلك';setTimeout(function(){er.style.color=''},4000)}).catch(function(x){er.textContent=msg(x);b.querySelector('#alCode').textContent=(x&&x.code||'')})};
 go.onclick=submit;pw.onkeydown=function(ev){if(ev.key==='Enter')submit()}};
 var wasAdmin=false;
 try{firebase.auth().onAuthStateChanged(function(u){var ok=!!u&&u.uid===ADMIN_UID&&!u.isAnonymous;
