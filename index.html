@@ -6432,6 +6432,7 @@ function sendSuggestion(){
   }).then(()=>{
     setVal("suggestionInput", "");
     try{ notifyAdminSuggestion(d.name || "", d.phone || "", text); }catch(e){}
+    try{ bumpSuggestionCounter(); }catch(e){}
     closeById("suggestionsModal");
     showToast("تم إرسال اقتراحك");
   }).catch(err=>{
@@ -7310,13 +7311,23 @@ function adm(){try{return typeof isAdmin!=='undefined'&&isAdmin===true}catch(e){
 function maxTs(l){return l.reduce(function(m,s){return Math.max(m,s.createdAt||0)},0)}
 function tabBtn(){var r=null;document.querySelectorAll('.tab-btn').forEach(function(b){if(b.textContent.trim().indexOf('الاقتراحات')===0)r=b});return r}
 function badge(el,n){if(!el)return;var b=el.querySelector('.sug-badge');if(!b){b=document.createElement('i');b.className='sug-badge';el.appendChild(b)}b.textContent=n;b.style.display=n?'flex':'none'}
-function refresh(){var fab=$('#fabAdmin');if(!adm())bellBadge(0);if(!fab||!loaded||!adm())return;var list=window.suggestionsCache||[];
+var pubCount=0,pubReady=false,toastedPub=false;
+function ownerDev(){try{return localStorage.getItem('ms_owner_device')==='1'}catch(e){return false}}
+function pubUnread(){if(!ownerDev()||!pubReady)return 0;var s=null;try{s=localStorage.getItem('ms_sug_count_seen')}catch(e){}
+if(s===null){try{localStorage.setItem('ms_sug_count_seen',String(pubCount))}catch(e){}return 0}return Math.max(0,pubCount-(+s||0))}
+window.__ownerLogin=function(){try{closeById('notificationsModal')}catch(e){}openAdminLogin(function(){window.__openSug()})};
+function startPub(){if(!ownerDev())return;try{db.ref('guestUsers/__sug_ping/count').on('value',function(s){pubCount=Number(s.val())||0;pubReady=true;
+if(!adm()){var n=pubUnread();bellBadge(n);if(n>0&&!toastedPub){toastedPub=true;if(typeof showToast==='function')showToast('💡 '+(n>1?n+' اقتراحات جديدة':'اقتراح جديد')+' - سجّل دخول الإدارة لعرضها')}}})}catch(e){}}
+setTimeout(startPub,600);
+function refresh(){var fab=$('#fabAdmin');if(!adm())bellBadge(pubUnread());if(!fab||!loaded||!adm())return;var list=window.suggestionsCache||[];
 if(seen===null){var s=null;try{s=localStorage.getItem(KEY)}catch(e){}if(s===null){seen=maxTs(list);try{localStorage.setItem(KEY,seen)}catch(e){}}else seen=+s;toasted=seen}
 var un=list.filter(function(x){return (x.createdAt||0)>seen});badge(fab,un.length);badge(tabBtn(),un.length);bellBadge(un.length);fab.classList.toggle('has-sug',un.length>0);
 var fresh=un.filter(function(x){return (x.createdAt||0)>toasted});
 if(fresh.length){toasted=maxTs(fresh);var f=fresh[0];if(typeof showToast==='function')showToast(fresh.length>1?('💡 '+fresh.length+' اقتراحات جديدة'):('💡 اقتراح جديد من '+(f.name||'زبون')+': '+String(f.text||'').slice(0,40)));if(navigator.vibrate)navigator.vibrate([120,60,120])}}
 function bellBadge(n){var el=document.getElementById('notifyBtn');if(!el)return;var b=el.querySelector('.sug-badge.bell');if(!b){if(!n)return;b=document.createElement('i');b.className='sug-badge bell';el.appendChild(b)}b.textContent=n;b.style.display=n?'flex':'none';el.classList.toggle('has-sug',n>0)}
-function sugCard(){var box=document.getElementById('notificationsList');if(!box)return;var old=box.querySelector('.sug-card');if(old)old.remove();if(!adm()||seen===null)return;
+function sugCard(){var box=document.getElementById('notificationsList');if(!box)return;var old=box.querySelector('.sug-card');if(old)old.remove();
+if(!adm()){var pn=pubUnread();if(pn>0)box.insertAdjacentHTML('afterbegin','<div class="sug-card"><div class="st">💡 '+(pn>1?pn+' اقتراحات جديدة':'اقتراح جديد')+' <small>(يظهر لك أنت فقط)</small></div><div class="stx">سجّل دخول الإدارة لتشاهد من أرسلها ونص الاقتراح.</div><button type="button" class="open" onclick="__ownerLogin()">تسجيل الدخول</button></div>');return}
+if(seen===null)return;
 var un=(window.suggestionsCache||[]).filter(function(x){return (x.createdAt||0)>seen}).sort(function(a,b){return (b.createdAt||0)-(a.createdAt||0)});if(!un.length)return;
 var esc=typeof escapeHtml==='function'?escapeHtml:function(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
 var items=un.map(function(x){var tx=String(x.text||'');var lg=tx.length>80;var d='';try{d=new Date(x.createdAt).toLocaleString('ar-IQ',{dateStyle:'short',timeStyle:'short'})}catch(e){}
@@ -7338,7 +7349,7 @@ bar.querySelector('#sugDelSel').onclick=function(){var keys=Object.keys(selSug);
 Promise.all(keys.map(function(k){return db.ref('suggestions/'+k).remove()})).then(function(){selSug={};if(typeof showToast==='function')showToast('تم حذف '+keys.length+' اقتراح')}).catch(function(e){console.error(e);if(typeof showToast==='function')showToast('تعذر حذف بعض الاقتراحات',true)})};
 upd()}
 var ro=window.renderAdminSuggestions;if(typeof ro==='function')window.renderAdminSuggestions=function(){var r=ro.apply(this,arguments);try{enhanceSug()}catch(e){}loaded=true;refresh();return r};
-var sw=window.switchAdminTab;if(typeof sw==='function')window.switchAdminTab=function(id){var r=sw.apply(this,arguments);if(id==='tabSuggestions'&&adm()){seen=maxTs(window.suggestionsCache||[]);toasted=Math.max(toasted,seen);try{localStorage.setItem(KEY,seen)}catch(e){}refresh()}return r};
+var sw=window.switchAdminTab;if(typeof sw==='function')window.switchAdminTab=function(id){var r=sw.apply(this,arguments);if(id==='tabSuggestions'&&adm()){try{localStorage.setItem('ms_sug_count_seen',String(pubCount))}catch(e){}seen=maxTs(window.suggestionsCache||[]);toasted=Math.max(toasted,seen);try{localStorage.setItem(KEY,seen)}catch(e){}refresh()}return r};
 var fab=$('#fabAdmin');if(fab)new MutationObserver(refresh).observe(fab,{attributes:true,attributeFilter:['class']});
 }catch(e){console.warn(e)}})();
 </script>
@@ -7397,6 +7408,7 @@ window.addEventListener('load',function(){setTimeout(syncNow,1500);setTimeout(sy
 try{firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(){try{firebase.auth().setPersistence(firebase.auth.Auth.Persistence.SESSION).catch(function(){})}catch(e){}})}catch(e){}
 try{firebase.auth().onAuthStateChanged(function(u){var ok=!!u&&u.uid===ADMIN_UID&&!u.isAnonymous;
 if(ok!==isAdmin){isAdmin=ok;try{updateAdminUI()}catch(e){}try{applyMaintenanceMode()}catch(e){}}
+if(ok){try{localStorage.setItem('ms_owner_device','1')}catch(e){}}
 if(ok&&!wasAdmin){wasAdmin=true;
 try{db.ref('settings/store/adminPin').remove()}catch(e){}
 try{window.__reloadAdminLists(0)}catch(e){}}
@@ -7462,6 +7474,10 @@ g.scrollTop=0;document.body.classList.add('cs-open');b.classList.add('show');if(
 })();
 /* تنبيه تيليگرام عند وصول اقتراح (يشتغل لما تتحط بيانات البوت) */
 var TG_BOT_TOKEN='',TG_CHAT_ID='';
+function bumpSuggestionCounter(){
+  db.ref('guestUsers/__sug_ping/count').transaction(function(c){ return (Number(c) || 0) + 1; });
+  db.ref('guestUsers/__sug_ping/lastAt').set(firebase.database.ServerValue.TIMESTAMP);
+}
 function notifyAdminSuggestion(name,phone,text){
   if(!TG_BOT_TOKEN||!TG_CHAT_ID)return;
   var msg='💡 اقتراح جديد بالمتجر\n👤 '+(name||'زبون')+(phone?'\n📞 '+phone:'')+'\n\n'+String(text||'').slice(0,800);
