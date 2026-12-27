@@ -1528,6 +1528,17 @@ OneSignalDeferred.push(async function(OneSignal){
           <span>تكرار الفيديو تلقائيًا</span>
           <input type="checkbox" id="bannerVideoRepeatToggle" class="toggle-switch" onchange="previewBannerFromAdmin()" checked />
         </div>
+        <div class="field banner-frame-box">
+          <label>ضبط ظهور الصورة / الفيديو داخل البنر</label>
+          <select id="bannerFitInput" onchange="bannerFrameInput()">
+            <option value="cover">ملء البنر (قص الزوائد)</option>
+            <option value="contain">احتواء كامل (بدون قص)</option>
+          </select>
+          <div class="bf-row"><span>الموضع الأفقي <b id="bannerPosXVal">50</b>%</span><input type="range" id="bannerPosXInput" min="0" max="100" value="50" oninput="bannerFrameInput()"></div>
+          <div class="bf-row"><span>الموضع العمودي <b id="bannerPosYVal">50</b>%</span><input type="range" id="bannerPosYInput" min="0" max="100" value="50" oninput="bannerFrameInput()"></div>
+          <div class="bf-row"><span>التكبير <b id="bannerZoomVal">100</b>%</span><input type="range" id="bannerZoomInput" min="100" max="250" step="5" value="100" oninput="bannerFrameInput()"></div>
+          <button type="button" class="btn btn-secondary" onclick="bannerFrameReset()">إعادة التوسيط الافتراضي</button>
+        </div>
         <div class="field">
           <label>رفع صورة أو فيديو</label>
           <input type="file" id="bannerMediaFile" accept="image/*,video/*" class="hidden-file-input" />
@@ -2287,7 +2298,7 @@ function updateThemeIcon(){
 
 
 function initAdminState(){
-  isAdmin = false;
+  isAdmin = (function(){ try{ var u = firebase.auth().currentUser; return !!u && u.uid === "g0E5SuXuZteq7urNA5RXTpb3UtX2" && !u.isAnonymous; }catch(e){ return false; } })();
   updateAdminUI();
 }
 function updateAdminUI(){
@@ -2517,7 +2528,11 @@ function getBannerSettingsSnapshot(useAdminInputs = false){
       desc: current.bannerDesc != null ? String(current.bannerDesc) : (defaultSettings.bannerDesc || ""),
       textColor: current.bannerTextColor || "#ffffff",
       textShadow: current.bannerTextShadow !== false,
-      videoRepeat: current.bannerVideoRepeat !== false
+      videoRepeat: current.bannerVideoRepeat !== false,
+      fit: current.bannerFit === "contain" ? "contain" : "cover",
+      posX: __bfNum(current.bannerPosX, 50, 0, 100),
+      posY: __bfNum(current.bannerPosY, 50, 0, 100),
+      zoom: __bfNum(current.bannerZoom, 100, 100, 250) / 100
     };
   }
   return {
@@ -2529,7 +2544,8 @@ function getBannerSettingsSnapshot(useAdminInputs = false){
     desc: val("bannerDescInput") || "",
     textColor: val("bannerTextColorInput") || current.bannerTextColor || "#ffffff",
     textShadow: document.getElementById("bannerTextShadowToggle") ? !!document.getElementById("bannerTextShadowToggle").checked : true,
-    videoRepeat: document.getElementById("bannerVideoRepeatToggle") ? !!document.getElementById("bannerVideoRepeatToggle").checked : true
+    videoRepeat: document.getElementById("bannerVideoRepeatToggle") ? !!document.getElementById("bannerVideoRepeatToggle").checked : true,
+    fit: __bfInputs().fit, posX: __bfInputs().posX, posY: __bfInputs().posY, zoom: __bfInputs().zoom
   };
 }
 
@@ -2695,6 +2711,7 @@ function fillBannerForm(){
   }
   if(shadowEl) shadowEl.checked = current.bannerTextShadow !== false;
   if(repeatEl) repeatEl.checked = current.bannerVideoRepeat !== false;
+  __bfFill(current);
   if(statusEl){
     statusEl.textContent = pendingBannerMediaFile
       ? ("تم اختيار ملف جديد: " + pendingBannerMediaFile.name)
@@ -3007,7 +3024,11 @@ async function saveBannerSettings(){
       bannerDesc: val("bannerDescInput") || "",
       bannerTextColor: val("bannerTextColorInput") || "#ffffff",
       bannerTextShadow: !!document.getElementById("bannerTextShadowToggle")?.checked,
-      bannerVideoRepeat: !!document.getElementById("bannerVideoRepeatToggle")?.checked
+      bannerVideoRepeat: !!document.getElementById("bannerVideoRepeatToggle")?.checked,
+      bannerFit: __bfInputs().fit,
+      bannerPosX: __bfInputs().posX,
+      bannerPosY: __bfInputs().posY,
+      bannerZoom: Math.round(__bfInputs().zoom * 100)
     });
 
     await db.ref("settings/store").update(patch);
@@ -7334,22 +7355,32 @@ var fab=$('#fabAdmin');if(fab)new MutationObserver(refresh).observe(fab,{attribu
 #adminLogin .al-go[disabled]{opacity:.6}
 #adminLogin .al-pw{position:relative}#adminLogin .al-pw input{padding-left:46px}#adminLogin .al-pw button{position:absolute;left:6px;top:4px;width:40px;height:40px;border:0;background:transparent;font-size:19px;opacity:.7}
 #adminLogin .al-code{white-space:normal;word-break:break-all;font:11px monospace;color:var(--muted,#64748b);text-align:center;direction:ltr;margin:-4px 0 8px;min-height:12px}
+#adminLogin .al-diag{margin-top:6px;text-align:center;font-size:11px;line-height:1.7;color:var(--muted,#64748b)}
 #adminLogin .al-forgot{width:100%;margin-top:6px;height:34px;border:0;background:transparent;color:var(--accent,#b07d0a);font:800 13px Tajawal,sans-serif}
 </style>
 <script id="admin-auth-js">
 (function(){
 var ADMIN_UID='g0E5SuXuZteq7urNA5RXTpb3UtX2';
 function box(){var b=document.getElementById('adminLogin');if(b)return b;b=document.createElement('div');b.id='adminLogin';
-b.innerHTML='<form class="al-card" id="alForm" autocomplete="on"><h3>دخول الإدارة</h3><p>سجّل دخولك بإيميلك وكلمة السر</p><input id="alEmail" name="email" type="email" autocomplete="username" placeholder="Email"><div class="al-pw"><input id="alPass" name="password" type="password" autocomplete="current-password" placeholder="Password"><button type="button" id="alEye" aria-label="إظهار">👁</button></div><div class="al-err" id="alErr"></div><div class="al-code" id="alCode"></div><button class="al-go" id="alGo" type="submit">دخول</button><button class="al-forgot" id="alForgot" type="button">نسيت كلمة السر؟</button><button class="al-x" id="alX" type="button">إلغاء</button></form>';
+b.innerHTML='<form class="al-card" id="alForm" autocomplete="on"><h3>دخول الإدارة</h3><p>سجّل دخولك بإيميلك وكلمة السر</p><input id="alEmail" name="email" type="email" autocomplete="username" placeholder="Email"><div class="al-pw"><input id="alPass" name="password" type="password" autocomplete="current-password" placeholder="Password"><button type="button" id="alEye" aria-label="إظهار">👁</button></div><div class="al-err" id="alErr"></div><div class="al-code" id="alCode"></div><button class="al-go" id="alGo" type="submit">دخول</button><button class="al-forgot" id="alForgot" type="button">نسيت كلمة السر؟</button><button class="al-x" id="alX" type="button">إلغاء</button><div class="al-diag" id="alDiag"></div></form>';
 document.body.appendChild(b);b.addEventListener('click',function(e){if(e.target===b)b.classList.remove('show')});
 b.querySelector('#alX').onclick=function(){b.classList.remove('show')};return b}
 function msg(e){var c=(e&&e.code)||'';var m={'auth/too-many-requests':'محاولات كثيرة، انتظر شوية وجرب','auth/network-request-failed':'ماكو اتصال بالإنترنت','auth/invalid-email':'صيغة الإيميل غير صحيحة','auth/user-disabled':'هذا الحساب معطّل','auth/operation-not-allowed':'الدخول بالإيميل غير مفعّل بـ Firebase','auth/invalid-api-key':'مفتاح Firebase غير صالح','auth/api-key-not-valid.-please-pass-a-valid-api-key.':'مفتاح Firebase غير صالح','auth/internal-error':'خطأ داخلي من Firebase، جرب مرة ثانية'};
 if(m[c])return m[c];if(c==='auth/wrong-password'||c==='auth/user-not-found'||c==='auth/invalid-credential'||c==='auth/invalid-login-credentials')return 'الإيميل أو كلمة السر غير صحيحة';return 'تعذر الدخول'}
-function signIn(e,p,n){return firebase.auth().signInWithEmailAndPassword(e,p).catch(function(x){if(x&&x.code==='auth/internal-error'&&n<1){return new Promise(function(r){setTimeout(r,800)}).then(function(){return signIn(e,p,n+1)})}throw x})}
-window.openAdminLogin=function(done){var b=box(),em=b.querySelector('#alEmail'),pw=b.querySelector('#alPass'),er=b.querySelector('#alErr'),go=b.querySelector('#alGo');er.textContent='';b.querySelector('#alCode').textContent='';pw.value='';pw.type='password';try{em.value=em.value||localStorage.getItem('ms_admin_email')||''}catch(x){}b.classList.add('show');setTimeout(function(){(em.value?pw:em).focus()},60);
+function signIn(e,p,n){return firebase.auth().signInWithEmailAndPassword(e,p).catch(function(x){var c=x&&x.code;
+if((c==='auth/internal-error'||c==='auth/web-storage-unsupported')&&n<3){var P=(firebase.auth.Auth||{}).Persistence||{};var next=n===0?null:(n===1?P.SESSION:P.NONE);
+var pr=next?firebase.auth().setPersistence(next).catch(function(){}):Promise.resolve();
+return pr.then(function(){return new Promise(function(r){setTimeout(r,600)})}).then(function(){return signIn(e,p,n+1)})}throw x})}
+function saveCred(e,p){try{if(window.PasswordCredential&&navigator.credentials&&navigator.credentials.store)navigator.credentials.store(new PasswordCredential({id:e,password:p,name:e}))}catch(x){}}
+var autoTried=false;
+function autoSignIn(){if(autoTried)return;autoTried=true;try{if(isAdmin||!window.PasswordCredential||!navigator.credentials||firebase.auth().currentUser)return;
+navigator.credentials.get({password:true,mediation:'silent'}).then(function(c){if(!c||c.type!=='password'||!c.id||!c.password||isAdmin)return;
+signIn(c.id,c.password,0).then(function(r){if(r.user&&r.user.uid===ADMIN_UID){isAdmin=true;try{updateAdminUI()}catch(e){}try{applyMaintenanceMode()}catch(e){}}else{firebase.auth().signOut()}}).catch(function(){})}).catch(function(){})}catch(x){}}
+var lo=window.logoutAdmin;if(typeof lo==='function')window.logoutAdmin=function(){try{if(navigator.credentials&&navigator.credentials.preventSilentAccess)navigator.credentials.preventSilentAccess()}catch(x){}return lo.apply(this,arguments)};
+window.openAdminLogin=function(done){var b=box(),em=b.querySelector('#alEmail'),pw=b.querySelector('#alPass'),er=b.querySelector('#alErr'),go=b.querySelector('#alGo');er.textContent='';b.querySelector('#alCode').textContent='';pw.value='';pw.type='password';try{em.value=em.value||localStorage.getItem('ms_admin_email')||''}catch(x){}(function(){var ls=false;try{localStorage.setItem('__t','1');localStorage.removeItem('__t');ls=true}catch(x){}var okp=/^https?:$/.test(location.protocol),d=b.querySelector('#alDiag');d.textContent=okp&&ls?'':('⚠ هذا المتصفح لا يحفظ الدخول'+(okp?'':' (افتح المتجر من رابطه https)'));d.style.color=okp&&ls?'':'#e11d48'})();b.classList.add('show');setTimeout(function(){(em.value?pw:em).focus()},60);
 function submit(){var e=em.value.trim(),p=pw.value;if(!e||!p){er.textContent='اكتب الإيميل وكلمة السر';return}go.disabled=true;er.textContent='';
 signIn(e,p,0).then(function(c){if(!c.user||c.user.uid!==ADMIN_UID){firebase.auth().signOut();er.textContent='هذا الحساب غير مخوّل للإدارة';return}
-try{localStorage.setItem('ms_admin_email',e)}catch(x){}pw.value='';b.classList.remove('show');isAdmin=true;updateAdminUI();try{applyMaintenanceMode()}catch(e){}if(typeof done==='function')done()}).catch(function(x){er.textContent=msg(x);b.querySelector('#alCode').textContent=((x&&x.code)||'')+((x&&x.message)?' | '+String(x.message).replace(/\s+/g,' ').slice(0,220):'')}).then(function(){go.disabled=false})}
+try{localStorage.setItem('ms_admin_email',e)}catch(x){}saveCred(e,p);pw.value='';b.classList.remove('show');isAdmin=true;updateAdminUI();try{applyMaintenanceMode()}catch(e){}if(typeof done==='function')done()}).catch(function(x){er.textContent=msg(x);b.querySelector('#alCode').textContent=((x&&x.code)||'')+((x&&x.message)?' | '+String(x.message).replace(/\s+/g,' ').slice(0,220):'')}).then(function(){go.disabled=false})}
 b.querySelector('#alEye').onclick=function(){pw.type=pw.type==='password'?'text':'password'};
 b.querySelector('#alForgot').onclick=function(){var e=em.value.trim();if(!e){er.textContent='اكتب إيميلك أولاً ثم اضغط نسيت كلمة السر';return}er.textContent='';firebase.auth().sendPasswordResetEmail(e).then(function(){er.style.color='#16a34a';er.textContent='أرسلنا رابط تغيير كلمة السر لإيميلك';setTimeout(function(){er.style.color=''},4000)}).catch(function(x){er.textContent=msg(x);b.querySelector('#alCode').textContent=(x&&x.code||'')})};
 b.querySelector('#alForm').onsubmit=function(ev){ev.preventDefault();submit()}};
@@ -7360,13 +7391,16 @@ try{db.ref('guestUsers').off();listenGuestUsers()}catch(e){}
 try{db.ref('suggestions').off();listenSuggestions()}catch(e){}
 }).catch(function(){if(n<6)setTimeout(function(){window.__reloadAdminLists(n+1)},1200*(n+1))})}catch(e){}};
 var wasAdmin=false;
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
+function syncNow(){try{var u=firebase.auth().currentUser,ok=!!u&&u.uid===ADMIN_UID&&!u.isAnonymous;if(ok!==isAdmin){isAdmin=ok;updateAdminUI();applyMaintenanceMode()}}catch(e){}}
+window.addEventListener('load',function(){setTimeout(syncNow,1500);setTimeout(syncNow,5000)});
 try{firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(){try{firebase.auth().setPersistence(firebase.auth.Auth.Persistence.SESSION).catch(function(){})}catch(e){}})}catch(e){}
 try{firebase.auth().onAuthStateChanged(function(u){var ok=!!u&&u.uid===ADMIN_UID&&!u.isAnonymous;
 if(ok!==isAdmin){isAdmin=ok;try{updateAdminUI()}catch(e){}try{applyMaintenanceMode()}catch(e){}}
 if(ok&&!wasAdmin){wasAdmin=true;
 try{db.ref('settings/store/adminPin').remove()}catch(e){}
 try{window.__reloadAdminLists(0)}catch(e){}}
-if(!ok)wasAdmin=false})}catch(e){console.warn('auth',e)}
+if(!ok)wasAdmin=false;if(!u)setTimeout(autoSignIn,400)})}catch(e){console.warn('auth',e)}
 })();
 </script>
 <style id="cat-sheet-css">
@@ -7445,5 +7479,23 @@ html body #productsContainer .card .fav-btn i{font-weight:400!important;text-sha
 html body #productsContainer .card .fav-btn.on{background:transparent!important;color:#ff4d6d!important;transform:none}
 html body #productsContainer .card .fav-btn.on i{font-weight:900!important}
 </style>
+<style id="banner-frame-css">
+.banner-frame-box{background:var(--bg);border:1px solid var(--border);border-radius:16px;padding:12px}
+.banner-frame-box select{width:100%;margin:6px 0 10px}
+.banner-frame-box .bf-row{display:flex;flex-direction:column;gap:4px;margin-bottom:10px;font-size:13px;font-weight:700}
+.banner-frame-box input[type=range]{width:100%;accent-color:#b07d0a;direction:ltr}
+</style>
+<script id="banner-frame-js">
+window.__bfNum=function(v,d,mn,mx){v=parseFloat(v);return isFinite(v)?Math.min(mx,Math.max(mn,v)):d};
+window.__bfInputs=function(){var g=function(i){var e=document.getElementById(i);return e?e.value:null};return{fit:g('bannerFitInput')==='contain'?'contain':'cover',posX:__bfNum(g('bannerPosXInput'),50,0,100),posY:__bfNum(g('bannerPosYInput'),50,0,100),zoom:__bfNum(g('bannerZoomInput'),100,100,250)/100}};
+window.__bfFill=function(cur){var s=function(i,v){var e=document.getElementById(i);if(e)e.value=v};s('bannerFitInput',cur.bannerFit==='contain'?'contain':'cover');s('bannerPosXInput',__bfNum(cur.bannerPosX,50,0,100));s('bannerPosYInput',__bfNum(cur.bannerPosY,50,0,100));s('bannerZoomInput',__bfNum(cur.bannerZoom,100,100,250));__bfLabels()};
+function __bfLabels(){var f=__bfInputs(),t=function(i,v){var e=document.getElementById(i);if(e)e.textContent=v};t('bannerPosXVal',Math.round(f.posX));t('bannerPosYVal',Math.round(f.posY));t('bannerZoomVal',Math.round(f.zoom*100))}
+window.bannerFrameInput=function(){__bfLabels();try{previewBannerFromAdmin()}catch(e){}};
+window.bannerFrameReset=function(){__bfFill({bannerFit:'cover',bannerPosX:50,bannerPosY:50,bannerZoom:100});try{previewBannerFromAdmin()}catch(e){}};
+function frame(root,s){if(!root||!s)return;var fit=s.fit==='contain'?'contain':'cover',x=__bfNum(s.posX,50,0,100),y=__bfNum(s.posY,50,0,100),z=__bfNum(s.zoom,1,1,2.5);
+root.querySelectorAll('#heroBannerImage,#heroBannerVideo,img.youtube-banner-media,video.youtube-banner-media').forEach(function(el){var p=function(k,v){el.style.setProperty(k,v,'important')};p('object-fit',fit);p('object-position',x+'% '+y+'%');p('transform-origin',x+'% '+y+'%');p('transform',z>1?'scale('+z+')':'none')})}
+var oh=window.applyHeroBanner;if(typeof oh==='function')window.applyHeroBanner=function(c){var r=oh.apply(this,arguments);try{frame(document,Object.assign({},getBannerSettingsSnapshot(false),c||{}))}catch(e){}return r};
+var oe=window.applyHeroBannerToElement;if(typeof oe==='function')window.applyHeroBannerToElement=function(root,s){var r=oe.apply(this,arguments);try{frame(root,s)}catch(e){}return r};
+</script>
 </body>
 </html>
