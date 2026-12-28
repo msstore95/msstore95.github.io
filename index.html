@@ -1541,12 +1541,12 @@ OneSignalDeferred.push(async function(OneSignal){
         </div>
         <div class="field">
           <label>رفع صورة أو فيديو</label>
-          <input type="file" id="bannerMediaFile" accept="image/*,video/*" class="hidden-file-input" />
+          <input type="file" id="bannerMediaFile" accept="image/*,video/*" multiple class="hidden-file-input" />
           <div class="upload-row">
             <button type="button" class="btn btn-secondary upload-pick-btn" onclick="document.getElementById('bannerMediaFile').click()">اختيار الملف</button>
             <div id="bannerMediaStatus" class="upload-status">لم يتم اختيار ملف بعد</div>
           </div>
-          <div class="helper">اختر صورة أو فيديو مباشرة. سيتم التعرف على النوع تلقائيًا. الحجم المثالي 16:9 مثل فيديو اليوتيوب.</div>
+          <div class="helper">يمكنك اختيار عدة صور دفعة واحدة لتظهر بالتتابع داخل البنر الأصلي، مع الحفاظ على شكله وتأثيره الزجاجي. يُفضّل مقاس 16:9.</div>
         </div>
         <div class="row-actions">
           <button id="saveBannerSettingsBtn" class="btn btn-success" onclick="saveBannerSettings()">حفظ إعدادات البنر</button>
@@ -7523,6 +7523,374 @@ function frame(root,s){if(!root||!s)return;var fit=s.fit==='contain'?'contain':'
 root.querySelectorAll('#heroBannerImage,#heroBannerVideo,img.youtube-banner-media,video.youtube-banner-media').forEach(function(el){var p=function(k,v){el.style.setProperty(k,v,'important')};p('object-fit',fit);p('object-position',x+'% '+y+'%');p('transform-origin',x+'% '+y+'%');p('transform',z>1?'scale('+z+')':'none')})}
 var oh=window.applyHeroBanner;if(typeof oh==='function')window.applyHeroBanner=function(c){var r=oh.apply(this,arguments);try{frame(document,Object.assign({},getBannerSettingsSnapshot(false),c||{}))}catch(e){}return r};
 var oe=window.applyHeroBannerToElement;if(typeof oe==='function')window.applyHeroBannerToElement=function(root,s){var r=oe.apply(this,arguments);try{frame(root,s)}catch(e){}return r};
+</script>
+
+<style id="ms-original-banner-slides-style">
+#heroBanner{position:relative}
+#heroBanner .ms-banner-slide-dots{position:absolute;z-index:7;left:0;right:0;bottom:9px;display:flex;justify-content:center;align-items:center;gap:7px;pointer-events:auto}
+#heroBanner .ms-banner-slide-dot{width:7px;height:7px;min-width:7px;height:7px;padding:0;border:0;border-radius:20px;background:rgba(255,255,255,.58);box-shadow:0 1px 4px rgba(0,0,0,.22);transition:width .22s ease,background .22s ease}
+#heroBanner .ms-banner-slide-dot.active{width:21px;background:rgba(255,255,255,.96)}
+#bannerMultiFilesNote{margin-top:7px;font-size:12px;line-height:1.7;color:var(--muted,#777)}
+</style>
+
+
+<style id="ms-banner-touch-editor-css">
+.banner-frame-box{display:none!important}
+.ms-banner-picked-preview{display:flex;flex-wrap:wrap;gap:9px;margin-top:12px;direction:rtl}
+.ms-banner-picked-tile{position:relative;width:82px;height:66px;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:var(--card);box-shadow:var(--shadow)}
+.ms-banner-picked-tile img{width:100%;height:100%;object-fit:cover;display:block}
+.ms-banner-picked-tile{cursor:pointer;outline:3px solid transparent;outline-offset:2px}
+.ms-banner-picked-tile.active{outline-color:#c69a22;box-shadow:0 0 0 3px rgba(198,154,34,.18)}
+.ms-banner-picked-remove{position:absolute;top:3px;left:3px;width:23px;height:23px;border:0;border-radius:50%;background:rgba(220,38,38,.94);color:#fff;font-size:18px;line-height:20px;font-weight:900}
+#heroBannerAdminPreview .youtube-banner-media{touch-action:none!important;user-select:none;-webkit-user-select:none;cursor:grab}
+.ms-banner-touch-hint{font-size:12px;font-weight:700;line-height:1.8;color:var(--muted);margin:9px 0 0;text-align:center}
+</style>
+
+
+<style id="ms-banner-persisted-slides-fix">
+#heroBannerImage{transition:opacity .48s ease!important}
+#msBannerSavedSlides{display:flex;flex-wrap:wrap;gap:9px;margin:12px 0;direction:rtl}
+.ms-banner-saved-tile{position:relative;width:82px;height:66px;border:2px solid transparent;border-radius:11px;overflow:hidden;background:var(--card,#fff);padding:0;cursor:pointer}
+.ms-banner-saved-tile.active{border-color:#c69a22;box-shadow:0 0 0 2px rgba(198,154,34,.18)}
+.ms-banner-saved-tile img{width:100%;height:100%;object-fit:cover;display:block}
+.ms-banner-saved-delete{position:absolute;top:3px;left:3px;width:23px;height:23px;border:0;border-radius:50%;background:#dc2626;color:white;font-size:18px;line-height:20px;font-weight:900}
+</style>
+
+
+<style id="ms-banner-final-fix-css">
+#heroBanner .ms-banner-product-fade{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;z-index:4!important;pointer-events:none!important;opacity:0;transition:opacity 2.6s ease!important;object-fit:cover!important;border-radius:inherit!important}
+#heroBannerAdminPreview #heroBannerImage{touch-action:none!important;user-select:none!important;-webkit-user-select:none!important;}
+</style>
+
+
+<style id="ms-banner-live-pending-editor-css">
+#heroBannerAdminPreview #heroBannerImage{touch-action:none!important;user-select:none!important;-webkit-user-select:none!important;}
+#msBannerPickedPreview .ms-banner-picked-tile.active{outline:3px solid #c69a22!important;outline-offset:2px;}
+</style>
+
+<script id="ms-banner-unified-js">
+(function(){
+  'use strict';
+  var MAX = 8, MAX_VIDEO_MB = 20;
+  var draft = [], selected = 0, dirty = false, busy = false;
+  var slideIndex = 0, timer = null, timerKey = '';
+
+  function $(id){ return document.getElementById(id); }
+  function num(v, d, a, b){ v = parseFloat(v); return isFinite(v) ? Math.min(b, Math.max(a, v)) : d; }
+  function toast(m, err){ if(typeof showToast === 'function') showToast(m, err); }
+
+  /* الشرائح المحفوظة، ومنها الصورة أو الفيديو القديم المفرد */
+  function savedSlides(){
+    var s = storeSettings || {};
+    var list = (Array.isArray(s.bannerSlides) ? s.bannerSlides : Object.values(s.bannerSlides || {}))
+      .filter(function(x){ return x && x.url; });
+    if(!list.length && s.bannerMediaUrl){
+      list = [{ url:s.bannerMediaUrl, type:inferBannerMediaType(s.bannerMediaUrl, s.bannerMediaType),
+                posX:s.bannerPosX, posY:s.bannerPosY, zoom:num(s.bannerZoom,100,100,250)/100 }];
+    }
+    return list.map(function(x){
+      return { url:x.url, type:x.type || 'image', name:x.name || '', path:x.path || '',
+               posX:num(x.posX,50,0,100), posY:num(x.posY,50,0,100), zoom:num(x.zoom,1,1,2.5) };
+    });
+  }
+  function clean(x){ return { url:x.url, type:x.type, name:x.name, path:x.path || '', posX:x.posX, posY:x.posY, zoom:x.zoom }; }
+  function frame(el, x){
+    el.style.setProperty('object-fit', 'cover', 'important');
+    el.style.setProperty('object-position', x.posX + '% ' + x.posY + '%', 'important');
+    el.style.setProperty('transform-origin', x.posX + '% ' + x.posY + '%', 'important');
+    el.style.setProperty('transform', x.zoom > 1 ? 'scale(' + x.zoom + ')' : 'none', 'important');
+  }
+
+  /* ===== البنر الظاهر للزبون ===== */
+  var baseApply = window.applyHeroBanner;
+  function paint(){
+    var list = savedSlides(), root = $('heroBanner'), img = $('heroBannerImage');
+    if(!root || !img) return;
+    if(slideIndex >= list.length) slideIndex = 0;
+    var x = list[slideIndex];
+    if(x && x.type !== 'video'){
+      if(img.getAttribute('src') !== x.url) img.src = x.url;
+      img.classList.remove('hidden'); img.style.display = 'block';
+      frame(img, x);
+    }
+    var video = $('heroBannerVideo'), many = list.length > 1;
+    if(x && x.type === 'video' && video){
+      frame(video, x);
+      if(many) video.loop = false;
+      video.onended = many ? function(){ go(slideIndex + 1); } : null;
+    }
+    var key = many ? list.length + '|' + slideIndex + '|' + x.url : '';
+    if(key !== timerKey){
+      clearTimeout(timer); timerKey = key;
+      if(many && x.type !== 'video') timer = setTimeout(function(){ go(slideIndex + 1); }, 5000);
+    }
+    var dots = root.querySelector('.ms-banner-slide-dots');
+    if(dots) dots.remove();
+    if(list.length > 1){
+      dots = document.createElement('div'); dots.className = 'ms-banner-slide-dots';
+      list.forEach(function(_, i){
+        var d = document.createElement('button'); d.type = 'button';
+        d.className = 'ms-banner-slide-dot' + (i === slideIndex ? ' active' : '');
+        d.onclick = function(e){ e.stopPropagation(); go(i); };
+        dots.appendChild(d);
+      });
+      root.appendChild(dots);
+    }
+  }
+  function go(i){
+    var n = savedSlides().length; if(!n) return;
+    var root = $('heroBanner'), img = $('heroBannerImage'), old = img && img.getAttribute('src');
+    slideIndex = (i + n) % n;
+    window.applyHeroBanner();
+    if(old && root){
+      var fade = root.querySelector('.ms-banner-product-fade');
+      if(!fade){ fade = document.createElement('img'); fade.className = 'ms-banner-product-fade'; fade.alt = ''; root.appendChild(fade); }
+      fade.style.transition = 'none'; fade.src = old; fade.style.opacity = '1';
+      void fade.offsetWidth;
+      fade.style.transition = ''; fade.style.opacity = '0';
+    }
+  }
+  window.applyHeroBanner = function(custom){
+    var list = savedSlides();
+    if(slideIndex >= list.length) slideIndex = 0;
+    var x = list[slideIndex];
+    var state = Object.assign(getBannerSettingsSnapshot(false), custom || {});
+    state.mediaUrl = x ? x.url : ''; state.mediaType = x ? x.type : 'image';
+    baseApply.call(this, state);
+    paint();
+  };
+  var tx = 0, ty = 0, hero = $('heroBanner');
+  if(hero){
+    hero.addEventListener('touchstart', function(e){ tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, {passive:true});
+    hero.addEventListener('touchend', function(e){
+      var dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+      if(Math.abs(dx) > 35 && Math.abs(dx) > Math.abs(dy)) go(slideIndex + (dx < 0 ? 1 : -1));
+    }, {passive:true});
+  }
+
+  /* ===== محرر الإدارة ===== */
+  function renderThumbs(){
+    var input = $('bannerMediaFile'), field = input && input.closest('.field');
+    if(!field) return;
+    var wrap = $('msBannerThumbs');
+    if(!wrap){ wrap = document.createElement('div'); wrap.id = 'msBannerThumbs'; wrap.className = 'ms-banner-picked-preview'; field.appendChild(wrap); }
+    wrap.innerHTML = '';
+    draft.forEach(function(x, i){
+      var tile = document.createElement('div');
+      tile.className = 'ms-banner-picked-tile' + (i === selected ? ' active' : '');
+      var m = document.createElement(x.type === 'video' ? 'video' : 'img');
+      m.src = x.url; m.muted = true;
+      m.style.cssText = 'width:100%;height:100%;object-fit:cover';
+      var del = document.createElement('button');
+      del.type = 'button'; del.className = 'ms-banner-picked-remove'; del.textContent = '×';
+      del.onclick = function(e){ e.stopPropagation(); removeAt(i); };
+      tile.onclick = function(){ selected = i; renderThumbs(); renderPreview(); };
+      tile.appendChild(m); tile.appendChild(del); wrap.appendChild(tile);
+    });
+    var st = $('bannerMediaStatus');
+    if(st) st.textContent = !draft.length ? 'لم يتم اختيار ملف بعد'
+      : 'عدد ملفات البنر: ' + draft.length + (dirty ? ' — اضغط حفظ لتثبيت التعديلات' : '');
+  }
+
+  function renderPreview(){
+    var mount = $('bannerAdminPreviewMount'), real = $('heroBanner');
+    if(!mount || !real) return;
+    var root = real.cloneNode(true);
+    root.id = 'heroBannerAdminPreview'; root.classList.remove('hidden');
+    root.querySelectorAll('.ms-banner-slide-dots,.ms-banner-product-fade').forEach(function(e){ e.remove(); });
+    var state = getBannerSettingsSnapshot(true); state.mediaUrl = ''; state.enabled = true;
+    mount.innerHTML = ''; mount.appendChild(root);
+    applyHeroBannerToElement(root, state);
+    var x = draft[selected];
+    if(!x) return;
+    var el = root.querySelector(x.type === 'video' ? 'video' : 'img.youtube-banner-media');
+    el.src = x.url; el.classList.remove('hidden'); el.style.display = 'block';
+    var fb = root.querySelector('.youtube-banner-fallback'); if(fb) fb.style.display = 'none';
+    if(x.type === 'video'){ el.muted = true; var p = el.play(); if(p) p.catch(function(){}); }
+    frame(el, x);
+    var overlays = root.querySelectorAll('.youtube-banner-overlay,.youtube-banner-text');
+    overlays.forEach(function(o){ o.style.pointerEvents = 'none'; });
+    bindGestures(el, x);
+  }
+
+  /* سحب بإصبع واحد للتحريك، وبإصبعين للتكبير */
+  function bindGestures(el, x){
+    var pts = new Map(), base = null;
+    el.style.touchAction = 'none'; el.draggable = false;
+    function dist(){ var a = Array.from(pts.values()); return Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); }
+    function reset(){
+      var p = pts.values().next().value;
+      base = p ? { px:p.x, py:p.y, x:x.posX, y:x.posY, z:x.zoom, d:pts.size > 1 ? dist() : 0 } : null;
+    }
+    el.addEventListener('pointerdown', function(e){
+      e.preventDefault(); try{ el.setPointerCapture(e.pointerId); }catch(err){}
+      pts.set(e.pointerId, {x:e.clientX, y:e.clientY}); reset();
+    });
+    el.addEventListener('pointermove', function(e){
+      if(!pts.has(e.pointerId) || !base) return;
+      pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+      if(pts.size > 1){
+        if(base.d) x.zoom = num(base.z * dist() / base.d, 1, 1, 2.5);
+      }else{
+        var box = el.parentNode.getBoundingClientRect();
+        x.posX = num(base.x - (e.clientX - base.px) / box.width * 100, 50, 0, 100);
+        x.posY = num(base.y - (e.clientY - base.py) / box.height * 100, 50, 0, 100);
+      }
+      dirty = true; frame(el, x);
+    });
+    ['pointerup','pointercancel'].forEach(function(n){
+      el.addEventListener(n, function(e){ pts.delete(e.pointerId); reset(); });
+    });
+  }
+
+  async function uploadVideo(file){
+    var ext = (String(file.name).match(/\.(mp4|webm|mov|m4v)$/i) || [0, file.type === 'video/webm' ? 'webm' : 'mp4'])[1].toLowerCase();
+    var path = 'banner/' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.' + ext;
+    var bucket = supabaseClient.storage.from(SUPABASE_BUCKET);
+    var res = await bucket.upload(path, file, { contentType:file.type || 'video/mp4', cacheControl:'31536000' });
+    if(res.error) throw new Error('Supabase: ' + res.error.message);
+    return { url:bucket.getPublicUrl(path).data.publicUrl, path:path };
+  }
+  /* يحذف ملف الفيديو من التخزين، ولا يوقف العملية إذا فشل */
+  async function dropFiles(items){
+    for(var i = 0; i < items.length; i++){
+      var path = items[i].path || extractStoragePathFromPublicUrl(items[i].url);
+      if(!path) continue;
+      try{ await deleteSupabaseFileByPath(path); }
+      catch(err){ console.warn(err); toast('حُذف من البنر لكن بقي الملف في Supabase', true); }
+    }
+  }
+
+  function mediaPatch(list){
+    return { bannerSlides:list, bannerMediaUrl:list.length ? list[0].url : '',
+             bannerMediaType:list.length ? list[0].type : 'image', bannerMediaPath:'' };
+  }
+  async function write(patch){
+    await db.ref('settings/store').update(patch);
+    storeSettings = Object.assign({}, storeSettings || {}, patch);
+    window.applyHeroBanner();
+  }
+
+  async function removeAt(i){
+    var x = draft[i];
+    if(!x || busy) return;
+    if(!x.isNew){
+      if(!confirm('حذف هذا الملف من البنر؟')) return;
+      busy = true;
+      try{
+        var rest = savedSlides().filter(function(s){ return s.url !== x.url; });
+        await write(mediaPatch(rest));
+        await dropFiles([x]);
+      }catch(err){
+        console.error(err); toast('تعذر الحذف: ' + (err && err.message || ''), true); return;
+      }finally{ busy = false; }
+    }
+    var k = draft.indexOf(x);
+    if(k > -1) draft.splice(k, 1);
+    if(selected > k) selected--;
+    selected = Math.max(0, Math.min(selected, draft.length - 1));
+    dirty = draft.some(function(d){ return d.isNew; });
+    renderThumbs(); renderPreview(); toast('تم الحذف');
+  }
+
+  async function addFiles(files){
+    if(busy) return;
+    busy = true; setBannerActionButtonsLoading(true);
+    var st = $('bannerMediaStatus');
+    try{
+      for(var i = 0; i < files.length; i++){
+        var f = files[i];
+        var isVideo = String(f.type).indexOf('video/') === 0;
+        if(!isVideo && String(f.type).indexOf('image/') !== 0){ toast('اختر صورة أو فيديو', true); continue; }
+        if(draft.length >= MAX){ toast('الحد الأقصى ' + MAX + ' ملفات', true); break; }
+        if(isVideo){
+          if(f.size > MAX_VIDEO_MB * 1024 * 1024){ toast('الفيديو أكبر من ' + MAX_VIDEO_MB + ' ميغا', true); continue; }
+          /* معاينة محلية، والرفع عند الضغط على حفظ */
+          draft.push({ url:URL.createObjectURL(f), file:f, type:'video', name:f.name || '', posX:50, posY:50, zoom:1, isNew:true });
+          selected = draft.length - 1; dirty = true;
+          continue;
+        }
+        if(st) st.textContent = 'جاري تجهيز الصورة...';
+        var url = await uploadMedia(await compressImageBeforeUpload(f), 'banner');
+        draft.push({ url:url, type:'image', name:f.name || '', posX:50, posY:50, zoom:1, isNew:true });
+        selected = draft.length - 1; dirty = true;
+      }
+    }catch(err){
+      console.error(err); toast('تعذر تجهيز الصورة', true);
+    }finally{
+      busy = false; setBannerActionButtonsLoading(false);
+      renderThumbs(); renderPreview();
+    }
+  }
+
+  function loadDraft(){
+    draft = savedSlides(); dirty = false;
+    selected = Math.max(0, Math.min(selected, draft.length - 1));
+  }
+
+  window.previewBannerFromAdmin = function(){ renderPreview(); };
+  var baseFill = window.fillBannerForm;
+  window.fillBannerForm = function(){
+    if(dirty) return;          /* لا نمسح تعديلات لم تحفظ */
+    loadDraft(); baseFill.apply(this, arguments); renderThumbs();
+  };
+  var baseSwitch = window.switchAdminTab;
+  window.switchAdminTab = function(id){
+    var r = baseSwitch.apply(this, arguments);
+    if(id === 'tabBanner'){ window.fillBannerForm(); renderThumbs(); renderPreview(); }
+    return r;
+  };
+
+  window.saveBannerSettings = async function(){
+    if(busy) return;
+    busy = true; setBannerActionButtonsLoading(true);
+    try{
+      for(var i = 0; i < draft.length; i++){
+        var d = draft[i];
+        if(!d.file) continue;
+        var st = $('bannerMediaStatus'); if(st) st.textContent = 'جاري رفع الفيديو، لا تغلق الصفحة...';
+        var up = await uploadVideo(d.file);
+        URL.revokeObjectURL(d.url);
+        d.url = up.url; d.path = up.path; delete d.file;
+      }
+      var list = draft.map(clean);
+      await write(Object.assign(mediaPatch(list), {
+        bannerEnabled: !!$('bannerEnabledToggle').checked,
+        bannerTitle: val('bannerTitleInput'),
+        bannerDesc: val('bannerDescInput'),
+        bannerTextColor: val('bannerTextColorInput') || '#ffffff',
+        bannerTextShadow: !!$('bannerTextShadowToggle').checked,
+        bannerVideoRepeat: !!$('bannerVideoRepeatToggle').checked
+      }));
+      loadDraft(); renderThumbs(); renderPreview();
+      toast('تم حفظ إعدادات البنر');
+    }catch(err){
+      console.error(err); toast('تعذر الحفظ: ' + (err && err.message || ''), true);
+    }finally{ busy = false; setBannerActionButtonsLoading(false); }
+  };
+
+  window.clearBannerMediaSelection = function(){
+    loadDraft(); renderThumbs(); renderPreview();
+  };
+  window.removeBannerMedia = async function(){
+    if(!confirm('هل تريد إزالة كل وسائط البنر؟')) return;
+    try{
+      var old = savedSlides();
+      await write(mediaPatch([]));
+      await dropFiles(old);
+      loadDraft(); renderThumbs(); renderPreview(); toast('تم الحذف');
+    }catch(err){ console.error(err); toast('تعذر الحذف', true); }
+  };
+
+  /* يلغي مستمع الاختيار القديم ويضع المستمع الجديد */
+  window.initBannerMediaPicker = function(){};
+  var input = $('bannerMediaFile');
+  input.addEventListener('change', function(){
+    var files = Array.from(input.files || []);
+    input.value = '';
+    addFiles(files);
+  });
+})();
 </script>
 </body>
 </html>
