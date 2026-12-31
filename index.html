@@ -7136,7 +7136,24 @@ async function editCategory(id, oldName){
   if(newName === null) return;
   const clean = newName.trim();
   if(!clean){ alert("اسم القسم فارغ"); return; }
-  await db.ref("categories/" + id + "/name").set(clean);
+  if(clean === oldName) return;
+  if(allCategories.some(c => c.id !== id && String(c.name || "").trim() === clean)){ alert("هذا القسم موجود بالفعل"); return; }
+  try{
+    // نغيّر اسم القسم وقسم كل منتجاته بعملية وحدة
+    const updates = {};
+    updates["categories/" + id + "/name"] = clean;
+    const snap = await db.ref("products").once("value");
+    snap.forEach(child => {
+      const p = child.val();
+      if(p && p.category === oldName) updates["products/" + child.key + "/category"] = clean;
+    });
+    await db.ref().update(updates);
+    if(selectedCategory === oldName){ selectedCategory = clean; highlightActiveCategory(); renderProducts(); }
+    showToast("تم تعديل اسم القسم ونقل منتجاته");
+  }catch(err){
+    console.error(err);
+    showToast("فشل تعديل اسم القسم", true);
+  }
 }
 async function deleteCategory(id, name){
   if(!confirm("حذف القسم: " + name + " ؟")) return;
