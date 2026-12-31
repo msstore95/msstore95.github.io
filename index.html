@@ -5588,9 +5588,9 @@ OneSignalDeferred.push(async function(OneSignal){
       </div>
       <div class="grid-2">
         <div class="field"><label>القسم</label><select id="categorySelect"></select></div>
-        <div class="field" style="display:none"><label>عدد القطع المتوفرة</label><input type="number" id="pQuantity" min="0" step="1" placeholder="مثال: 1" /></div>
+        <div class="field"><label>عدد القطع المتوفرة</label><input type="number" id="pQuantity" min="0" step="1" placeholder="مثال: 1" /></div>
       </div>
-      
+      <div class="helper">إذا كان العدد 1 فسيصبح المنتج مباعًا مباشرة بعد أول طلب، وإذا صار العدد 0 سيظهر للزبون غير متوفر تلقائيًا.</div>
       <div class="field"><label>وصف المنتج</label><textarea id="pDesc" placeholder="اكتب وصفًا قصيرًا وواضحًا"></textarea></div>
       <div class="switches">
         <div class="toggle-box"><span>منتج مميز</span><input type="checkbox" id="pFeatured" class="toggle-switch" /></div>
@@ -7136,24 +7136,7 @@ async function editCategory(id, oldName){
   if(newName === null) return;
   const clean = newName.trim();
   if(!clean){ alert("اسم القسم فارغ"); return; }
-  if(clean === oldName) return;
-  if(allCategories.some(c => c.id !== id && String(c.name || "").trim() === clean)){ alert("هذا القسم موجود بالفعل"); return; }
-  try{
-    // نغيّر اسم القسم وقسم كل منتجاته بعملية وحدة
-    const updates = {};
-    updates["categories/" + id + "/name"] = clean;
-    const snap = await db.ref("products").once("value");
-    snap.forEach(child => {
-      const p = child.val();
-      if(p && p.category === oldName) updates["products/" + child.key + "/category"] = clean;
-    });
-    await db.ref().update(updates);
-    if(selectedCategory === oldName){ selectedCategory = clean; highlightActiveCategory(); renderProducts(); }
-    showToast("تم تعديل اسم القسم ونقل منتجاته");
-  }catch(err){
-    console.error(err);
-    showToast("فشل تعديل اسم القسم", true);
-  }
+  await db.ref("categories/" + id + "/name").set(clean);
 }
 async function deleteCategory(id, name){
   if(!confirm("حذف القسم: " + name + " ؟")) return;
@@ -7221,7 +7204,7 @@ function normalizeProduct(id, p){
   }
   quantity = Math.max(0, Math.floor(quantity));
 
-  const stock = "متوفر";
+  const stock = quantity > 0 ? "متوفر" : "غير متوفر";
 
   return {
     id,
@@ -7239,13 +7222,17 @@ function normalizeProduct(id, p){
   };
 }
 
-function getProductQuantity(product){ return 999; }
+function getProductQuantity(product){
+  return Math.max(0, Math.floor(Number(product && product.quantity) || 0));
+}
 
 function getProductStockLabel(product){
   return getProductQuantity(product) > 0 ? "متوفر" : "غير متوفر";
 }
 
-function isProductUnavailable(product){ return false; }
+function isProductUnavailable(product){
+  return getProductQuantity(product) <= 0 || String(product?.stock || "").trim() === "غير متوفر";
+}
 
 function debouncedRenderProducts(){
   clearTimeout(searchDebounce);
@@ -7589,7 +7576,7 @@ function renderAdminProducts(){
             <span>الكود: ${escapeHtml(p.code || "")}</span>
             <span>القسم: ${escapeHtml(p.category)}</span>
             <span>السعر: ${formatPrice(p.price)}</span>
-            
+            <span>المخزون: ${escapeHtml(p.stock)}</span>
           </div>
         </div>
       </div>
@@ -9194,12 +9181,45 @@ async function saveGuestUserData(){
 }
 
 async function reserveProductQuantity(productId, requestedQty){
-// بدون حجز أو إنقاص للعدد
-const product = (allProducts || []).find(x => String(x.id) === String(productId));
-return product ? { ok:true, product } : { ok:false };
+  const qtyNeeded = Math.max(1, Math.floor(Number(requestedQty) || 1));
+  const base = db.ref("products/" + productId);
+  const cached = (typeof productsMap !== "undefined" && productsMap && productsMap[productId]) || {};
+  const fallbackQty = String(cached.stock || "").trim() === "غير متوفر" ? 0 : 1;
+
+  const result = await new Promise((resolve, reject) => {
+    base.child("quantity").transaction(current => {
+      let availableQty = Number(current);
+      if(current == null || !Number.isFinite(availableQty)) availableQty = fallbackQty;
+      availableQty = Math.max(0, Math.floor(availableQty));
+      if(availableQty < qtyNeeded) return;
+      return availableQty - qtyNeeded;
+    }, (error, committed, snapshot) => {
+      if(error) return reject(error);
+      resolve({ committed, qty: snapshot ? snapshot.val() : null });
+    }, false);
+  });
+
+  if(!result.committed) return { ok:false, reason:"insufficient" };
+  try{ await base.child("stock").set(result.qty > 0 ? "متوفر" : "غير متوفر"); }catch(e){}
+  const snap = await base.once("value");
+  return { ok:true, product: normalizeProduct(productId, snap.val() || {}) };
 }
 
-async function restoreReservedQuantity(productId, qty){ return true; }
+async function restoreReservedQuantity(productId, qty){
+  const restoreQty = Math.max(1, Math.floor(Number(qty) || 1));
+  const base = db.ref("products/" + productId);
+  const finalQty = await new Promise((resolve, reject) => {
+    base.child("quantity").transaction(current => {
+      const currentQty = Math.max(0, Math.floor(Number(current) || 0));
+      return currentQty + restoreQty;
+    }, (error, committed, snapshot) => {
+      if(error) return reject(error);
+      resolve(snapshot ? snapshot.val() : restoreQty);
+    }, false);
+  });
+  try{ await base.child("stock").set(finalQty > 0 ? "متوفر" : "غير متوفر"); }catch(e){}
+  return true;
+}
 
 async function proceedOrderForProduct(productId){
   const p = (Array.isArray(allProducts) ? allProducts.find(x => String(x.id) === String(productId)) : null);
@@ -9240,7 +9260,7 @@ async function proceedOrderForProduct(productId){
   const orderText = orderLines.filter(Boolean).join("\n");
   const url = "https://wa.me/" + whatsapp + "?text=" + encodeURIComponent(orderText);
   window.open(url, "_blank");
-  showToast("تم تجهيز الطلب");
+  showToast(getProductQuantity(reservedProduct) > 0 ? "تم حجز القطعة وتجهيز الطلب" : "تم بيع آخر قطعة من هذا المنتج");
 }
 
 
