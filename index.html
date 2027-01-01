@@ -5603,7 +5603,7 @@ OneSignalDeferred.push(async function(OneSignal){
           <button type="button" class="btn btn-secondary upload-pick-btn" onclick="document.getElementById('pImageFiles').click()">اختيار الصور</button>
           <div id="pImageStatus" class="upload-status">لم يتم اختيار صور بعد</div>
         </div>
-        <div class="helper">الصور ستنضغط تقريباً إلى 100KB ثم تُحفظ داخل قاعدة البيانات بدون Supabase.</div>
+        <div class="helper">الصور ستُضغط تقريباً إلى 100KB ثم تُرفع إلى Supabase Storage، وتُحفظ روابطها داخل قاعدة البيانات.</div>
       </div>
       <div class="preview-images" id="previewImages"></div>
       <div class="row-actions">
@@ -5710,8 +5710,8 @@ const firebaseConfig = {
 };
 firebase.initializeApp(firebaseConfig);
 const db = firebase.database();
-const SUPABASE_URL = "https://xibvtesonrdvptcjtdwf.supabase.co";
-const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_9eJPTP5I1bzzjMjmqCRS3w_YoM_m7we";
+const SUPABASE_URL = "https://hvnrwgjllajgjreegspp.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_1i6Zw9bG6xhx4U02C1HiBA_2OCGM3r2";
 const SUPABASE_BUCKET = "products";
 const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
@@ -7660,26 +7660,41 @@ async function compressImageBeforeUpload(file){
 }
 
 async function uploadMedia(file, folderPrefix = "product"){
-  // تم إيقاف الرفع إلى Supabase نهائياً.
-  // الصور الجديدة تُضغط ثم تُحفظ داخل Firebase كـ data URL حتى لا يفشل حفظ المنتج.
-  // ملاحظة: هذا مناسب للصور الصغيرة المضغوطة، وليس للفيديوهات الكبيرة.
   if(!file) throw new Error("NO_FILE_SELECTED");
+  if(!supabaseClient) throw new Error("SUPABASE_CLIENT_NOT_READY");
 
-  const type = String(file.type || "");
-  if(type.startsWith("video/")){
-    throw new Error("VIDEO_UPLOAD_DISABLED_WITHOUT_SUPABASE");
+  const type = String(file.type || "application/octet-stream");
+  const isImage = type.startsWith("image/");
+  const isVideo = type.startsWith("video/");
+  if(!isImage && !isVideo) throw new Error("UNSUPPORTED_FILE_TYPE: " + type);
+
+  // The products bucket currently has a 50 MB file-size limit in the dashboard.
+  if(file.size > 50 * 1024 * 1024){
+    throw new Error("FILE_TOO_LARGE_MAX_50MB");
   }
 
-  if(!type.startsWith("image/")){
-    throw new Error("ONLY_IMAGES_ALLOWED");
+  const safeFolder = String(folderPrefix || "product").replace(/[^a-zA-Z0-9_-]/g, "") || "product";
+  const originalName = String(file.name || (isVideo ? "video" : "image"));
+  const extension = (originalName.match(/\.([a-zA-Z0-9]{1,8})$/) || [])[1] || (isVideo ? "mp4" : "jpg");
+  const safeExtension = extension.toLowerCase();
+  const randomPart = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : (Date.now() + "_" + Math.random().toString(36).slice(2));
+  const filePath = safeFolder + "/" + Date.now() + "_" + randomPart + "." + safeExtension;
+
+  const { data, error } = await supabaseClient.storage.from(SUPABASE_BUCKET).upload(filePath, file, {
+    cacheControl: "31536000",
+    contentType: type,
+    upsert: false
+  });
+  if(error){
+    console.error("SUPABASE_UPLOAD_ERROR", { message:error.message, statusCode:error.statusCode, fileName:originalName, fileSize:file.size, type });
+    throw new Error(error.message || "SUPABASE_UPLOAD_FAILED");
   }
 
-  const dataUrl = await fileToDataUrl(file);
-  if(!dataUrl || !dataUrl.startsWith("data:image/")){
-    throw new Error("IMAGE_TO_DATA_URL_FAILED");
-  }
-
-  return dataUrl;
+  const storedPath = data && data.path ? data.path : filePath;
+  const { data: publicData } = supabaseClient.storage.from(SUPABASE_BUCKET).getPublicUrl(storedPath);
+  const publicUrl = publicData && publicData.publicUrl;
+  if(!publicUrl) throw new Error("SUPABASE_PUBLIC_URL_FAILED");
+  return publicUrl;
 }
 
 async function uploadImage(file){
@@ -7705,11 +7720,15 @@ function initImagePicker(){
       setSaveButtonsDisabled(true);
       document.getElementById("pImageStatus").textContent = "جاري ضغط ورفع الصور...";
 
-      for(const file of files){
-        const compressedFile = await compressImageBeforeUpload(file);
-        const imageUrl = await uploadImage(compressedFile);
-        currentEditingImages.push(imageUrl);
+      // Compress first, then upload in small batches to speed up multi-image products.
+      const preparedFiles = await Promise.all(files.map(file => compressImageBeforeUpload(file)));
+      const uploadedUrls = [];
+      for(let i = 0; i < preparedFiles.length; i += 3){
+        const batch = preparedFiles.slice(i, i + 3);
+        const batchUrls = await Promise.all(batch.map(file => uploadImage(file)));
+        uploadedUrls.push(...batchUrls);
       }
+      currentEditingImages.push(...uploadedUrls);
 
       renderPreviewImages();
       showToast("تم ضغط ورفع الصور بنجاح");
