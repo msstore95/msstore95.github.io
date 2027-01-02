@@ -5400,7 +5400,7 @@ OneSignalDeferred.push(async function(OneSignal){
 
       <div id="tabProducts" class="tab-content">
         <div class="field"><label>بحث داخل المنتجات</label><input type="text" id="adminProductSearch" placeholder="اكتب اسم المنتج أو الكود..." oninput="renderAdminProducts()" /></div>
-        <div class="row-actions"><button class="btn btn-success" onclick="resetProductForm(); openModal('productModal')">إضافة منتج جديد</button><button type="button" class="btn" id="migrateImagesBtn" onclick="migrateBase64Images()">نقل الصور القديمة</button></div>
+        <div class="row-actions"><button class="btn btn-success" onclick="resetProductForm(); openModal('productModal')">إضافة منتج جديد</button></div>
         <div id="adminProductsList" class="admin-list" style="margin-top:12px;"></div>
       </div>
 
@@ -5594,7 +5594,8 @@ OneSignalDeferred.push(async function(OneSignal){
       <div class="field"><label>وصف المنتج</label><textarea id="pDesc" placeholder="اكتب وصفًا قصيرًا وواضحًا"></textarea></div>
       <div class="switches">
         <div class="toggle-box"><span>منتج مميز</span><input type="checkbox" id="pFeatured" class="toggle-switch" /></div>
-        <div class="toggle-box"><span>إظهار المنتج في المتجر</span><input type="checkbox" id="pActive" class="toggle-switch" checked /></div>
+        <div class="toggle-box" style="display:none"><span>إظهار المنتج في المتجر</span><input type="checkbox" id="pActive" class="toggle-switch" checked /></div>
+        <div class="toggle-box"><span>المنتج مباع</span><input type="checkbox" id="pSold" class="toggle-switch" /></div>
       </div>
       <div class="field">
         <label>إضافة صور من الاستوديو</label>
@@ -7225,7 +7226,8 @@ function normalizeProduct(id, p){
   }
   quantity = Math.max(0, Math.floor(quantity));
 
-  const stock = "متوفر";
+  const sold = !!p.sold;
+  const stock = sold ? "مباع" : "متوفر";
 
   return {
     id,
@@ -7235,6 +7237,7 @@ function normalizeProduct(id, p){
     desc: p.desc || p.description || "",
     category: p.category || "عام",
     stock,
+    sold,
     quantity,
     featured: !!p.featured,
     active: p.active !== false,
@@ -7249,7 +7252,7 @@ function getProductStockLabel(product){
   return getProductQuantity(product) > 0 ? "متوفر" : "غير متوفر";
 }
 
-function isProductUnavailable(product){ return false; }
+function isProductUnavailable(product){ return !!(product && product.sold); }
 
 function debouncedRenderProducts(){
   clearTimeout(searchDebounce);
@@ -7402,7 +7405,7 @@ function buildProductCard(p){
   const isOutOfStock = isProductUnavailable(p);
   const descMode = getDescMode(p.desc);
   const qty = getProductQuantity(p);
-  const soldText = qty <= 0 ? "مباع / غير متوفر" : "غير متوفر حالياً";
+  const soldText = "مباع";
   const actionButtons = isOutOfStock
     ? `<div class="product-actions-dual single-action"><button type="button" class="btn btn-order btn-disabled-order" disabled><i class="fa-solid fa-ban"></i><span>${soldText}</span></button></div>`
     : `<div class="product-actions-dual"><button type="button" class="btn btn-order btn-buy-now" onclick="handleOrderClick('${escapeJsString(p.id)}');event.stopPropagation();"><i class="fa-solid fa-bolt"></i><span>اطلب الآن</span></button><button type="button" class="btn btn-order btn-cart" onclick="addToCart('${escapeJsString(p.id)}');event.stopPropagation();" title="أضف للسلة" aria-label="أضف للسلة"><i class="fa-solid fa-cart-plus"></i><span>أضف للسلة</span></button></div>`;
@@ -7607,7 +7610,8 @@ function renderAdminProducts(){
       </div>
       <div class="admin-item-actions">
         <button class="admin-small-btn btn-primary" onclick="editProduct('${p.id}')">تعديل</button>
-        <button class="admin-small-btn btn-warning" onclick="toggleProductVisibility('${p.id}', ${p.active ? 'false' : 'true'})">${p.active ? 'إخفاء' : 'إظهار'}</button>
+        ${p.active ? '' : `<button class="admin-small-btn btn-warning" onclick="toggleProductVisibility('${p.id}', true)">إظهار</button>`}
+        <button class="admin-small-btn btn-warning" onclick="toggleProductSold('${p.id}', ${p.sold ? 'false' : 'true'})">${p.sold ? 'متوفر' : 'مباع'}</button>
         <button class="admin-small-btn btn-danger" onclick="deleteProduct('${p.id}')">حذف</button>
       </div>`;
     wrap.appendChild(item);
@@ -7709,60 +7713,6 @@ async function uploadMedia(file, folderPrefix = "product"){
   return publicUrl;
 }
 
-function dataUrlToFile(dataUrl){
-  const comma = dataUrl.indexOf(",");
-  const type = (dataUrl.slice(0, comma).match(/^data:([^;,]+)/) || [])[1] || "image/jpeg";
-  const bin = atob(dataUrl.slice(comma + 1));
-  const bytes = new Uint8Array(bin.length);
-  for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const ext = (type.split("/")[1] || "jpg").replace("jpeg", "jpg");
-  return new File([bytes], "product." + ext, { type });
-}
-
-async function migrateBase64Images(){
-  if(!isAdmin) return;
-  const btn = document.getElementById("migrateImagesBtn");
-  const isData = v => typeof v === "string" && /^data:image\/(?!svg)[^,]*;base64,/.test(v);
-  btn.disabled = true;
-  try{
-    const snap = await db.ref("products").once("value");
-    const todo = [];
-    let count = 0;
-    snap.forEach(child => {
-      const images = normalizeProduct(child.key, child.val() || {}).images;
-      const n = images.filter(isData).length;
-      if(n){ todo.push({ key: child.key, images }); count += n; }
-    });
-    if(!count){ alert("ماكو صور محفوظة كنص. ما تغيّر شي."); return; }
-    if(!confirm("لگيت " + count + " صورة في " + todo.length + " منتج. أخذت نسخة احتياطية وتريد تنقلها؟")) return;
-    let done = 0, failed = 0;
-    for(const item of todo){
-      const updated = [];
-      for(const src of item.images){
-        if(!isData(src)){ updated.push(src); continue; }
-        try{
-          const file = await compressImageBeforeUpload(dataUrlToFile(src));
-          updated.push(await uploadImage(file));
-          done++;
-        }catch(err){
-          console.error(err);
-          updated.push(src);
-          failed++;
-        }
-        btn.textContent = "جاري النقل " + (done + failed) + " من " + count;
-      }
-      await db.ref("products/" + item.key).update({ images: updated, image: null, img: null, imgs: null });
-    }
-    alert("انتقلت " + done + " صورة، وفشلت " + failed + ".");
-  }catch(err){
-    console.error(err);
-    alert("صار خطأ: " + err.message);
-  }finally{
-    btn.disabled = false;
-    btn.textContent = "نقل الصور القديمة";
-  }
-}
-
 async function uploadImage(file){
   return uploadMedia(file, "product");
 }
@@ -7828,6 +7778,7 @@ function editProduct(id){
   setVal("categorySelect", p.category);
   document.getElementById("pFeatured").checked = !!p.featured;
   document.getElementById("pActive").checked = p.active !== false;
+  document.getElementById("pSold").checked = !!p.sold;
   currentEditingImages = [...(p.images || [])];
   renderPreviewImages();
   document.getElementById("productModalTitle").textContent = "تعديل المنتج";
@@ -7843,6 +7794,7 @@ function resetProductForm(){
   setVal("pQuantity", "1");
   document.getElementById("pFeatured").checked = false;
   document.getElementById("pActive").checked = true;
+  document.getElementById("pSold").checked = false;
   if(allCategories.length) document.getElementById("categorySelect").value = allCategories[0].name;
   currentEditingImages = [];
   document.getElementById("pImageFiles").value = "";
@@ -7889,6 +7841,8 @@ async function saveProduct(){
     images: [...currentEditingImages, ...getDirectImageUrls()],
     createdAt: id ? ((allProducts.find(p => p.id === id) || {}).createdAt || Date.now()) : Date.now()
   };
+  payload.sold = document.getElementById("pSold").checked;
+  if(payload.sold) payload.stock = "مباع";
   const ref = id ? db.ref("products/" + id) : db.ref("products").push();
   await ref.set(payload);
   showToast(id ? "تم حفظ التعديل بنجاح" : "تم نشر المنتج بنجاح");
@@ -7902,6 +7856,10 @@ async function deleteProduct(id){
 async function deleteEditingProduct(){
   const id = val("editingProductId");
   if(id) await deleteProduct(id);
+}
+async function toggleProductSold(id, nextState){
+  await db.ref("products/" + id).update({ sold: nextState, stock: nextState ? "مباع" : "متوفر" });
+  showToast(nextState ? "تم تعليم المنتج مباع" : "رجع المنتج متوفر");
 }
 async function toggleProductVisibility(id, nextState){
   await db.ref("products/" + id + "/active").set(nextState);
@@ -9420,7 +9378,7 @@ function renderProductPage(productId){
   productPageImageIndex = 0;
   const images = (Array.isArray(product.images) && product.images.length ? product.images : [placeholderImage(product.name)]).filter(Boolean);
   const unavailable = isProductUnavailable(product);
-  const soldText = getProductQuantity(product) <= 0 ? "مباع / غير متوفر" : "غير متوفر حالياً";
+  const soldText = "مباع";
   const related = getRelatedProducts(product, 8);
   if(headTitle) headTitle.textContent = product.name || 'المنتج';
 
@@ -9592,7 +9550,7 @@ function getCartDetailedItems(){
     const product = (Array.isArray(allProducts) ? allProducts.find(p => String(p.id) === String(item.productId)) : null);
     if(!product) return null;
     const availableQty = getProductQuantity(product);
-    if(availableQty <= 0) return null;
+    if(availableQty <= 0 || isProductUnavailable(product)) return null;
     const quantity = Math.min(Math.max(1, Number(item.quantity) || 1), availableQty);
     const image = (product.images && product.images[0]) ? product.images[0] : placeholderImage(product.name);
     return {
