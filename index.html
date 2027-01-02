@@ -5400,7 +5400,7 @@ OneSignalDeferred.push(async function(OneSignal){
 
       <div id="tabProducts" class="tab-content">
         <div class="field"><label>بحث داخل المنتجات</label><input type="text" id="adminProductSearch" placeholder="اكتب اسم المنتج أو الكود..." oninput="renderAdminProducts()" /></div>
-        <div class="row-actions"><button class="btn btn-success" onclick="resetProductForm(); openModal('productModal')">إضافة منتج جديد</button></div>
+        <div class="row-actions"><button class="btn btn-success" onclick="resetProductForm(); openModal('productModal')">إضافة منتج جديد</button><button type="button" class="btn" id="migrateImagesBtn" onclick="migrateBase64Images()">نقل الصور القديمة</button></div>
         <div id="adminProductsList" class="admin-list" style="margin-top:12px;"></div>
       </div>
 
@@ -5716,6 +5716,7 @@ const SUPABASE_BUCKET = "products";
 const supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
 let isAdmin = false, tapCounter = 0, maintenanceTapCounter = 0;
+let productsLoaded = false;
 let allProducts = [], allCategories = [], storeSettings = {}, visitorsCount = 0, selectedCategory = "الكل";
 let searchDebounce = null;
 let currentEditingImages = [];
@@ -7184,6 +7185,7 @@ function listenProducts(){
   const ref = db.ref("products");
 
   ref.on("value", snap => {
+    productsLoaded = true;
     productsMap = {};
     allProducts = [];
 
@@ -7203,6 +7205,8 @@ function listenProducts(){
       scheduleSplashHideFromSettings();
     }
   }, () => {
+    productsLoaded = true;
+    renderProducts();
     scheduleSplashHideFromSettings(true);
   });
 }
@@ -7297,6 +7301,14 @@ function renderProducts(){
   }
 
   document.getElementById("resultCountText").textContent = items.length ? `عدد المنتجات الظاهرة: ${items.length}` : "لا توجد نتائج";
+
+  // البيانات بعدها ما وصلت من Firebase: اعرض هيكل التحميل
+  if(!productsLoaded && !(allProducts || []).length){
+    empty.classList.add("hidden");
+    document.getElementById("resultCountText").textContent = "جاري التحميل...";
+    showProductSkeletons();
+    return;
+  }
 
   if(items.length === 0){
     container.innerHTML = "";
@@ -7695,6 +7707,60 @@ async function uploadMedia(file, folderPrefix = "product"){
   const publicUrl = publicData && publicData.publicUrl;
   if(!publicUrl) throw new Error("SUPABASE_PUBLIC_URL_FAILED");
   return publicUrl;
+}
+
+function dataUrlToFile(dataUrl){
+  const comma = dataUrl.indexOf(",");
+  const type = (dataUrl.slice(0, comma).match(/^data:([^;,]+)/) || [])[1] || "image/jpeg";
+  const bin = atob(dataUrl.slice(comma + 1));
+  const bytes = new Uint8Array(bin.length);
+  for(let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const ext = (type.split("/")[1] || "jpg").replace("jpeg", "jpg");
+  return new File([bytes], "product." + ext, { type });
+}
+
+async function migrateBase64Images(){
+  if(!isAdmin) return;
+  const btn = document.getElementById("migrateImagesBtn");
+  const isData = v => typeof v === "string" && /^data:image\/(?!svg)[^,]*;base64,/.test(v);
+  btn.disabled = true;
+  try{
+    const snap = await db.ref("products").once("value");
+    const todo = [];
+    let count = 0;
+    snap.forEach(child => {
+      const images = normalizeProduct(child.key, child.val() || {}).images;
+      const n = images.filter(isData).length;
+      if(n){ todo.push({ key: child.key, images }); count += n; }
+    });
+    if(!count){ alert("ماكو صور محفوظة كنص. ما تغيّر شي."); return; }
+    if(!confirm("لگيت " + count + " صورة في " + todo.length + " منتج. أخذت نسخة احتياطية وتريد تنقلها؟")) return;
+    let done = 0, failed = 0;
+    for(const item of todo){
+      const updated = [];
+      for(const src of item.images){
+        if(!isData(src)){ updated.push(src); continue; }
+        try{
+          const file = await compressImageBeforeUpload(dataUrlToFile(src));
+          updated.push(await uploadImage(file));
+          done++;
+        }catch(err){
+          console.error(err);
+          updated.push(src);
+          failed++;
+        }
+        btn.textContent = "جاري النقل " + (done + failed) + " من " + count;
+      }
+      await db.ref("products/" + item.key).update({ images: updated, image: null, img: null, imgs: null });
+    }
+    alert("انتقلت " + done + " صورة، وفشلت " + failed + ".");
+  }catch(err){
+    console.error(err);
+    alert("صار خطأ: " + err.message);
+  }finally{
+    btn.disabled = false;
+    btn.textContent = "نقل الصور القديمة";
+  }
 }
 
 async function uploadImage(file){
